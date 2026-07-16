@@ -161,3 +161,11 @@ CREATE TABLE IF NOT EXISTS score_results (
 
 CREATE INDEX IF NOT EXISTS idx_score_results_session ON score_results (session_id);
 CREATE INDEX IF NOT EXISTS idx_score_results_score   ON score_results (overall_score);
+
+
+-- ────────────────────────────────────────────
+-- 6. classes / class_members
+--    由 migrations/002_add_classes.sql 加入
+--    班級由一位教師擁有；學生用 invite_code 加入（可多班）。
+--    class_members.joined_at 是授權邊界：教師只看得到學生入班後的局。
+-- ────────────────────────────────────────────

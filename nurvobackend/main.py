@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import db
-from routers import admin, auth, scenario, chat, record, score, stt
+from routers import admin, auth, classes, scenario, chat, record, score, stt
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +39,7 @@ app.add_middleware(
 
 app.include_router(admin.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
+app.include_router(classes.router, prefix="/api")
 app.include_router(scenario.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(record.router, prefix="/api")

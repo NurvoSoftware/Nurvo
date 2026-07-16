@@ -95,6 +95,7 @@ set -a; . ./.env; set +a
 PG_URL="${DATABASE_URL/postgresql+asyncpg:\/\//postgresql://}"
 
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/001_add_users_role.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/002_add_classes.sql
 ```
 
 > **Apply migrations before deploying the backend that reads them.** Ship `001` after the
@@ -131,6 +132,10 @@ takes effect immediately with no logout and no token refresh.
 # so `unittest discover` cannot import it; run the files directly.
 cd nurvobackend
 for f in tests/test_*.py; do PYTHONPATH=. python "$f"; done
+
+# Integration tests hit a real database and skip themselves if none is reachable.
+# They create throwaway rows and delete them; safe against the local dev DB.
+for f in tests/integration/test_*.py; do PYTHONPATH=. python "$f"; done
 
 cd nurvofronted && npm run test:unit   # frontend Vitest
 ```
