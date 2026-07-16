@@ -68,10 +68,13 @@ class _FakePool:
         return _AsyncCtx(self._conn)
 
 
-def _make_session(session_id: str, user_id: str | None) -> GameSession:
+def _make_session(
+    session_id: str, user_id: str | None, assignment_id: str | None = None
+) -> GameSession:
     return GameSession(
         session_id=session_id,
         user_id=user_id,
+        assignment_id=assignment_id,
         scenario_data={
             "time_limit_seconds": 480,
             "patient_profile": {
@@ -154,6 +157,31 @@ class PersistUserIdTest(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIsNone(self._game_sessions_args(conn)[1])
+
+    async def test_assignment_id_is_written_as_uuid(self) -> None:
+        session_id = str(uuid.uuid4())
+        assignment_id = str(uuid.uuid4())
+        conn = _FakeConn()
+
+        with patch.object(persist, "get_pool", return_value=_FakePool(conn)):
+            await persist.save_completed_session(
+                _make_session(session_id, str(uuid.uuid4()), assignment_id),
+                _make_score(session_id),
+            )
+
+        # $3 is assignment_id, right after id ($1) and user_id ($2).
+        self.assertEqual(self._game_sessions_args(conn)[2], uuid.UUID(assignment_id))
+
+    async def test_free_practice_has_null_assignment_id(self) -> None:
+        session_id = str(uuid.uuid4())
+        conn = _FakeConn()
+
+        with patch.object(persist, "get_pool", return_value=_FakePool(conn)):
+            await persist.save_completed_session(
+                _make_session(session_id, str(uuid.uuid4())), _make_score(session_id)
+            )
+
+        self.assertIsNone(self._game_sessions_args(conn)[2])
 
 
 class _FakeCreditsConn:
@@ -247,7 +275,7 @@ class ScenarioGenerateBindsOwnerTest(unittest.TestCase):
             "credits": 80,
         }
 
-        async def _fake_generate(difficulty: str) -> tuple[str, Scenario]:
+        async def _fake_generate(difficulty: str, topic: str | None = None) -> tuple[str, Scenario]:
             return session_id, _valid_scenario()
 
         with (

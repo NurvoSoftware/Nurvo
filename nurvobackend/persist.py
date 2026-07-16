@@ -45,9 +45,9 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
                 await conn.execute(
                     """
                     INSERT INTO public.game_sessions
-                        (id, user_id, difficulty, status, time_limit_seconds,
+                        (id, user_id, assignment_id, difficulty, status, time_limit_seconds,
                          started_at, completed_at, created_at, chat_messages)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                     ON CONFLICT (id) DO UPDATE SET
                         status        = EXCLUDED.status,
                         completed_at  = EXCLUDED.completed_at,
@@ -55,6 +55,7 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
                     """,
                     uuid.UUID(session.session_id),
                     uuid.UUID(session.user_id) if session.user_id else None,
+                    uuid.UUID(session.assignment_id) if session.assignment_id else None,
                     difficulty,
                     "completed",
                     sd.get("time_limit_seconds", 480),

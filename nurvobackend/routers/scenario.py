@@ -21,6 +21,7 @@ router = APIRouter(prefix="/scenario", tags=["scenario"])
 
 class GenerateScenarioRequest(BaseModel):
     difficulty: Literal["easy", "medium", "hard"] = "medium"
+    assignment_id: str | None = None
 
 
 @router.get("/{session_id}/background")
@@ -45,24 +46,53 @@ async def generate_scenario_endpoint(
     body: GenerateScenarioRequest,
     current_user: dict = Depends(get_current_user),
 ) -> dict:
-    """Generate a new scenario and create a game session. Deducts credits on success."""
-    pool = get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            UPDATE public.users
-            SET credits = credits - $1
-            WHERE id = $2 AND credits >= $1
-            RETURNING credits
-            """,
-            CREDITS_PER_GAME,
-            uuid.UUID(current_user["id"]),
-        )
-    if row is None:
-        raise HTTPException(status_code=402, detail="點數不足")
+    """Generate a new scenario and create a game session.
 
-    credits_remaining = row["credits"]
-    session_id, scenario = await generate_scenario(body.difficulty)
+    Free practice deducts credits and uses the requested difficulty. Assignment-driven
+    play deducts nothing and uses the assignment's topic and difficulty — but only after
+    verifying server-side that the caller is a member of the assignment's class, so a
+    client cannot skip payment by inventing an assignment_id.
+    """
+    pool = get_pool()
+
+    if body.assignment_id:
+        async with pool.acquire() as conn:
+            assignment = await conn.fetchrow(
+                """
+                SELECT a.topic, a.difficulty
+                FROM public.assignments a
+                JOIN public.class_members cm ON cm.class_id = a.class_id
+                WHERE a.id = $1 AND cm.user_id = $2
+                """,
+                uuid.UUID(body.assignment_id),
+                uuid.UUID(current_user["id"]),
+            )
+        # 404, not 403: whether an assignment exists in a class you're not in is not
+        # something to confirm. Membership is the gate; no membership, no free game.
+        if assignment is None:
+            raise HTTPException(status_code=404, detail="找不到作業，或你不在該班級")
+        difficulty = assignment["difficulty"]
+        topic = assignment["topic"]
+        credits_remaining = current_user["credits"]
+    else:
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE public.users
+                SET credits = credits - $1
+                WHERE id = $2 AND credits >= $1
+                RETURNING credits
+                """,
+                CREDITS_PER_GAME,
+                uuid.UUID(current_user["id"]),
+            )
+        if row is None:
+            raise HTTPException(status_code=402, detail="點數不足")
+        difficulty = body.difficulty
+        topic = None
+        credits_remaining = row["credits"]
+
+    session_id, scenario = await generate_scenario(difficulty, topic)
 
     # Build system prompts for patient and family NPCs
     patient = scenario.patient_profile
@@ -100,6 +130,7 @@ async def generate_scenario_endpoint(
     game_session = GameSession(
         session_id=session_id,
         user_id=current_user["id"],
+        assignment_id=body.assignment_id,
         scenario_data=scenario.model_dump(),
         status=SessionStatus.BRIEFING,
         patient_system_prompt=patient_system_prompt,

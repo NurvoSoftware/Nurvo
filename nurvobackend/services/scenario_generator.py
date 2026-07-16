@@ -51,14 +51,14 @@ def _norm_difficulty(difficulty: str) -> str:
     return "medium"
 
 
-async def _call_openai_for_scenario(difficulty: str) -> Scenario:
+async def _call_openai_for_scenario(difficulty: str, topic: str | None = None) -> Scenario:
     """Issue a single GPT-4o call and parse it into a Scenario model."""
     d = _norm_difficulty(difficulty)
     response = await _client.chat.completions.create(
         model=OPENAI_MODEL,
         messages=[
             {"role": "system", "content": "You are a nursing education scenario generator. Respond only with valid JSON."},
-            {"role": "user", "content": build_scenario_generation_prompt(d)},
+            {"role": "user", "content": build_scenario_generation_prompt(d, topic)},
         ],
         temperature=0.9,
         timeout=OPENAI_TIMEOUT,
@@ -89,13 +89,13 @@ async def _call_openai_for_scenario(difficulty: str) -> Scenario:
     )
 
 
-async def _generate_scenario_text(difficulty: str) -> Scenario:
+async def _generate_scenario_text(difficulty: str, topic: str | None = None) -> Scenario:
     """Generate scenario text with one retry on Pydantic validation failure."""
     last_validation_error: ValidationError | None = None
 
     for attempt in range(1, _MAX_SCENARIO_ATTEMPTS + 1):
         try:
-            return await _call_openai_for_scenario(difficulty)
+            return await _call_openai_for_scenario(difficulty, topic)
         except ValidationError as exc:
             last_validation_error = exc
             _logger.warning(
@@ -158,10 +158,15 @@ def get_background_image_status(session_id: str) -> tuple[bool, str | None]:
     return False, _image_results.get(session_id)
 
 
-async def generate_scenario(difficulty: str = "medium") -> tuple[str, Scenario]:
-    """Generate scenario text via GPT-4o and kick off DALL-E in the background."""
+async def generate_scenario(
+    difficulty: str = "medium", topic: str | None = None
+) -> tuple[str, Scenario]:
+    """Generate scenario text via GPT-4o and kick off DALL-E in the background.
+
+    topic, when set (assignment-driven play), steers the scenario's subject.
+    """
     try:
-        scenario = await _generate_scenario_text(difficulty)
+        scenario = await _generate_scenario_text(difficulty, topic)
         session_id = str(uuid.uuid4())
         start_background_image(session_id)
         return session_id, scenario

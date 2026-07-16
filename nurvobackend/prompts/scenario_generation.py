@@ -75,9 +75,19 @@ def _json_skeleton_for_prompt() -> str:
     )
 
 
-def build_scenario_generation_prompt(difficulty: str) -> str:
-    """依難度組裝系統外送給 LLM 的 user prompt（內文含難度與 JSON 結構說明）。"""
+def build_scenario_generation_prompt(difficulty: str, topic: str | None = None) -> str:
+    """依難度組裝系統外送給 LLM 的 user prompt（內文含難度與 JSON 結構說明）。
+
+    topic 為教師指派作業時的主題；有值時要求 LLM 圍繞該主題設計情境，讓同一份
+    作業的學生拿到相關但各異的情境（而非完全相同）。
+    """
     d: _Difficulty = difficulty if difficulty in TIME_LIMIT_BY_DIFFICULTY else "medium"
+    topic_text = (
+        f"\n【指定主題】本情境請圍繞以下主題設計：{topic.strip()}。"
+        "病患診斷、疼痛情況與溝通挑戰都應與此主題相關，但仍需保持每次生成的獨特性。\n"
+        if topic and topic.strip()
+        else ""
+    )
     difficulty_text = {
         "easy": (
             "【難度：簡單】疼痛嚴重度（severity）建議約 1–5/10；家屬相對願意配合、情緒較穩，"
@@ -95,7 +105,7 @@ def build_scenario_generation_prompt(difficulty: str) -> str:
     return f"""你是一個護理教育情境生成器。請生成一個獨特的疼痛評估護理情境。
 
 {difficulty_text}
-
+{topic_text}
 請以 JSON 格式回傳以下結構的情境資料（欄位名稱與層級必須一致，數值可替換為合理內容）：
 
 {_json_skeleton_for_prompt()}

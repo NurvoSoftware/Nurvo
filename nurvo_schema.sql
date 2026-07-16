@@ -169,3 +169,11 @@ CREATE INDEX IF NOT EXISTS idx_score_results_score   ON score_results (overall_s
 --    班級由一位教師擁有；學生用 invite_code 加入（可多班）。
 --    class_members.joined_at 是授權邊界：教師只看得到學生入班後的局。
 -- ────────────────────────────────────────────
+
+
+-- ────────────────────────────────────────────
+-- 7. assignments + game_sessions.assignment_id
+--    由 migrations/003_add_assignments.sql 加入
+--    教師指派主題作業給班級；學生做作業時 AI 依主題生成、且不扣點。
+--    game_sessions.assignment_id 標記某局屬於哪個作業（NULL = 自由練習）。
+-- ────────────────────────────────────────────

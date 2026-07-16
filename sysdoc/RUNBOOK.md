@@ -96,6 +96,7 @@ PG_URL="${DATABASE_URL/postgresql+asyncpg:\/\//postgresql://}"
 
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/001_add_users_role.sql
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/002_add_classes.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/003_add_assignments.sql
 ```
 
 > **Apply migrations before deploying the backend that reads them.** Ship `001` after the
