@@ -13,8 +13,13 @@ env/
 .env.local
 .env.*.local
 
-# # SQL
-# *.sql
+# SQL — data dumps contain real user PII (names, school emails, Google IDs).
+# Deny by default so a new dump is never committed by accident; allow only
+# schema references and migrations, which carry no rows.
+*.sql
+!nurvobackend/migrations/*.sql
+!nurvo_schema.sql
+!nurvo_example.sql
 
 # General
 .DS_Store
