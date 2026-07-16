@@ -5,6 +5,8 @@ import HomeView from '../views/HomeView.vue'
 
 const ROLE_GUARDS: Record<string, UserRole[]> = {
   admin: ['admin'],
+  teacher: ['teacher'],
+  'teacher-class': ['teacher'],
 }
 
 // Derived, not hand-listed: a role-gated route is always auth-gated too. Keeping
@@ -66,6 +68,16 @@ const router = createRouter({
       path: '/admin',
       name: 'admin',
       component: () => import('../views/AdminView.vue'),
+    },
+    {
+      path: '/teacher',
+      name: 'teacher',
+      component: () => import('../views/TeacherView.vue'),
+    },
+    {
+      path: '/teacher/classes/:id',
+      name: 'teacher-class',
+      component: () => import('../views/TeacherClassView.vue'),
     },
   ],
 })

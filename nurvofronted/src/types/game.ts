@@ -15,6 +15,41 @@ export interface AdminUser extends User {
   created_at: string
 }
 
+/** A class as its owning teacher sees it. */
+export interface TeacherClass {
+  id: string
+  name: string
+  invite_code: string
+  created_at: string
+  member_count: number
+}
+
+/** A class as a student who joined it sees it. */
+export interface StudentClass {
+  id: string
+  name: string
+  teacher_name: string | null
+  joined_at: string
+}
+
+/** A student in a teacher's roster. completed_count is bounded by joined_at. */
+export interface ClassRosterEntry {
+  id: string
+  name: string | null
+  email: string
+  joined_at: string
+  completed_count: number
+}
+
+/** A completed session in a history or roster-drilldown list. */
+export interface SessionSummary {
+  id: string
+  difficulty: ScenarioDifficulty
+  completed_at: string | null
+  overall_score: number
+  level_label: string
+}
+
 export interface PatientProfile {
   name: string
   age: number

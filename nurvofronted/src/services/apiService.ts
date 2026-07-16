@@ -1,8 +1,13 @@
 import type {
   AdminUser,
+  ChatMessage,
+  ClassRosterEntry,
   ScenarioDifficulty,
   ScenarioGenerateResponse,
   ScoreResult,
+  SessionSummary,
+  StudentClass,
+  TeacherClass,
   UserRole,
 } from '@/types/game'
 
@@ -307,4 +312,51 @@ export async function updateUserRole(userId: string, role: UserRole): Promise<Ad
     method: 'PATCH',
     body: JSON.stringify({ role }),
   })
+}
+
+// --- Classes (teacher) ---
+
+export async function createClass(name: string): Promise<TeacherClass> {
+  return request<TeacherClass>('/classes/', { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export async function listClasses(): Promise<TeacherClass[]> {
+  return request<TeacherClass[]>('/classes/')
+}
+
+export async function resetInvite(classId: string): Promise<TeacherClass> {
+  return request<TeacherClass>(`/classes/${classId}/reset-invite`, { method: 'POST' })
+}
+
+export async function classRoster(classId: string): Promise<ClassRosterEntry[]> {
+  return request<ClassRosterEntry[]>(`/classes/${classId}/students`)
+}
+
+export async function studentSessions(
+  classId: string,
+  studentId: string,
+): Promise<SessionSummary[]> {
+  return request<SessionSummary[]>(`/classes/${classId}/students/${studentId}/sessions`)
+}
+
+// --- Classes (student) ---
+
+export async function joinClass(inviteCode: string): Promise<{ id: string; name: string }> {
+  return request('/classes/join', { method: 'POST', body: JSON.stringify({ invite_code: inviteCode }) })
+}
+
+export async function myClasses(): Promise<StudentClass[]> {
+  return request<StudentClass[]>('/classes/mine')
+}
+
+// --- Sessions (own history + transcript) ---
+
+export async function mySessions(): Promise<SessionSummary[]> {
+  return request<SessionSummary[]>('/sessions/mine')
+}
+
+export async function sessionTranscript(
+  sessionId: string,
+): Promise<{ session_id: string; chat_messages: ChatMessage[] }> {
+  return request(`/sessions/${sessionId}/transcript`)
 }

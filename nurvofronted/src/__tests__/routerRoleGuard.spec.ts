@@ -90,6 +90,39 @@ describe('router role guard', () => {
   })
 })
 
+describe('teacher routes', () => {
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    sessionStorage.clear()
+    localStorage.clear()
+    await router.replace('/')
+    await router.isReady()
+  })
+
+  it('lets a teacher into /teacher and a class detail page', async () => {
+    signIn('teacher')
+    await router.push('/teacher')
+    expect(router.currentRoute.value.name).toBe('teacher')
+    await router.push('/teacher/classes/abc-123')
+    expect(router.currentRoute.value.name).toBe('teacher-class')
+  })
+
+  it.each<UserRole>(['user', 'student', 'admin'])(
+    'redirects a %s away from /teacher to home',
+    async (role) => {
+      signIn(role)
+      await router.push('/teacher')
+      expect(router.currentRoute.value.name).toBe('home')
+    },
+  )
+
+  it('gates the class detail route by role too, not just the list', async () => {
+    signIn('student')
+    await router.push('/teacher/classes/abc-123')
+    expect(router.currentRoute.value.name).toBe('home')
+  })
+})
+
 describe('existing client routes are unaffected', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())
