@@ -1,9 +1,10 @@
-"""FastAPI dependencies — JWT authentication."""
+"""FastAPI dependencies — JWT authentication and role authorization."""
 
 import uuid
+from collections.abc import Callable
 
 import jwt
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException
 
 from config import JWT_SECRET_KEY
 from db import get_pool
@@ -29,7 +30,7 @@ async def get_current_user(authorization: str | None = Header(None)) -> dict:
     pool = get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT id, email, name, picture_url, credits FROM public.users WHERE id = $1",
+            "SELECT id, email, name, picture_url, credits, role FROM public.users WHERE id = $1",
             uuid.UUID(user_id),
         )
 
@@ -42,4 +43,24 @@ async def get_current_user(authorization: str | None = Header(None)) -> dict:
         "name": row["name"],
         "picture_url": row["picture_url"],
         "credits": row["credits"],
+        "role": row["role"],
     }
+
+
+def require_role(*allowed: str) -> Callable:
+    """Dependency factory: 403 unless the authenticated user holds one of `allowed`.
+
+    Replaces get_current_user rather than stacking with it — it returns the same
+    user dict, so `Depends(require_role("admin"))` is a drop-in superset.
+
+    The role is read from the database on every request (via get_current_user)
+    rather than carried in the JWT: tokens live for JWT_EXPIRE_DAYS with no refresh
+    or revocation mechanism, so a role claim could not be corrected for a week.
+    """
+
+    async def _require(current_user: dict = Depends(get_current_user)) -> dict:
+        if current_user["role"] not in allowed:
+            raise HTTPException(status_code=403, detail="權限不足")
+        return current_user
+
+    return _require
