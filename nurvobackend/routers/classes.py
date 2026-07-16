@@ -148,6 +148,104 @@ async def join_class(
     return {"id": str(cls["id"]), "name": cls["name"]}
 
 
+@router.get("/{class_id}/students")
+async def class_roster(
+    class_id: uuid.UUID,
+    current_user: dict = Depends(require_role("teacher")),
+) -> list[dict]:
+    """Students in the teacher's class, each with their completed-session count.
+
+    Only counts sessions from joined_at onward — the visibility boundary.
+    """
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        owns = await conn.fetchval(
+            "SELECT 1 FROM public.classes WHERE id = $1 AND teacher_id = $2",
+            class_id,
+            uuid.UUID(current_user["id"]),
+        )
+        if owns is None:
+            raise HTTPException(status_code=404, detail="班級不存在")
+
+        rows = await conn.fetch(
+            """
+            SELECT u.id, u.name, u.email, cm.joined_at,
+                   count(gs.id) FILTER (
+                       WHERE gs.status = 'completed' AND gs.created_at >= cm.joined_at
+                   ) AS completed_count
+            FROM public.class_members cm
+            JOIN public.users u ON u.id = cm.user_id
+            LEFT JOIN public.game_sessions gs ON gs.user_id = cm.user_id
+            WHERE cm.class_id = $1
+            GROUP BY u.id, cm.joined_at
+            ORDER BY u.name
+            """,
+            class_id,
+        )
+    return [
+        {
+            "id": str(r["id"]),
+            "name": r["name"],
+            "email": r["email"],
+            "joined_at": r["joined_at"],
+            "completed_count": r["completed_count"],
+        }
+        for r in rows
+    ]
+
+
+@router.get("/{class_id}/students/{student_id}/sessions")
+async def student_sessions(
+    class_id: uuid.UUID,
+    student_id: uuid.UUID,
+    current_user: dict = Depends(require_role("teacher")),
+) -> list[dict]:
+    """A student's completed sessions in this class, from joined_at onward.
+
+    One query establishes ownership (class is the teacher's) and membership (the
+    student is in it) by reading joined_at; a missing row is 404, so it doubles as
+    the authorization check.
+    """
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        joined_at = await conn.fetchval(
+            """
+            SELECT cm.joined_at
+            FROM public.class_members cm
+            JOIN public.classes c ON c.id = cm.class_id
+            WHERE c.id = $1 AND c.teacher_id = $2 AND cm.user_id = $3
+            """,
+            class_id,
+            uuid.UUID(current_user["id"]),
+            student_id,
+        )
+        if joined_at is None:
+            raise HTTPException(status_code=404, detail="找不到該學生或班級")
+
+        rows = await conn.fetch(
+            """
+            SELECT gs.id, gs.difficulty, gs.completed_at,
+                   sr.overall_score, sr.level_label
+            FROM public.game_sessions gs
+            JOIN public.score_results sr ON sr.session_id = gs.id
+            WHERE gs.user_id = $1 AND gs.status = 'completed' AND gs.created_at >= $2
+            ORDER BY gs.completed_at DESC
+            """,
+            student_id,
+            joined_at,
+        )
+    return [
+        {
+            "id": str(r["id"]),
+            "difficulty": r["difficulty"],
+            "completed_at": r["completed_at"],
+            "overall_score": r["overall_score"],
+            "level_label": r["level_label"],
+        }
+        for r in rows
+    ]
+
+
 @router.get("/mine")
 async def my_classes(current_user: dict = Depends(require_role("student"))) -> list[dict]:
     """Classes the calling student has joined."""
