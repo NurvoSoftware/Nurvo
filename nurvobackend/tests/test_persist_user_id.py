@@ -18,9 +18,20 @@ import uuid
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 import persist
+from main import app
 from models.chat import GameSession
+from models.scenario import (
+    CorrectAnswers,
+    FamilyMember,
+    PainDetails,
+    PatientProfile,
+    Scenario,
+)
 from models.score import DimensionScores, ScoreResult
+from routers.deps import get_current_user
 
 _GAME_SESSIONS_INSERT = "INSERT INTO public.game_sessions"
 
@@ -143,6 +154,114 @@ class PersistUserIdTest(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIsNone(self._game_sessions_args(conn)[1])
+
+
+class _FakeCreditsConn:
+    """Stands in for the credits UPDATE ... RETURNING credits in /scenario/generate."""
+
+    async def fetchrow(self, sql: str, *args: object) -> dict:
+        return {"credits": 50}
+
+
+class _FakeCreditsPool:
+    def acquire(self) -> _AsyncCtx:
+        return _AsyncCtx(_FakeCreditsConn())
+
+
+def _valid_scenario() -> Scenario:
+    """Satisfies the Scenario validators: exactly 3 family members, at least one
+    sharing the patient's surname, and gendered names matching their relationship."""
+    return Scenario(
+        patient_profile=PatientProfile(
+            name="王大明",
+            age=68,
+            gender="男",
+            diagnosis="術後疼痛",
+            medications=[],
+            medical_history=[],
+            allergies=[],
+        ),
+        pain_details=PainDetails(
+            location="腹部",
+            severity=7,
+            type="刺痛",
+            duration="2 小時",
+            onset="手術後",
+            aggravating_factors=[],
+            relieving_factors=[],
+            associated_symptoms=[],
+        ),
+        family_members=[
+            FamilyMember(
+                name="王小美",
+                gender="女",
+                relationship="女兒",
+                personality="焦慮",
+                emotional_state="擔心",
+                interjection_triggers=[],
+            ),
+            FamilyMember(
+                name="王志強",
+                gender="男",
+                relationship="兒子",
+                personality="理性",
+                emotional_state="冷靜",
+                interjection_triggers=[],
+            ),
+            FamilyMember(
+                name="李秀琴",
+                gender="女",
+                relationship="妻子",
+                personality="溫和",
+                emotional_state="疲憊",
+                interjection_triggers=[],
+            ),
+        ],
+        communication_challenges=[],
+        correct_answers=CorrectAnswers(
+            expected_info_gathered=[],
+            ideal_empathy_phrases=[],
+            ideal_questioning_sequence=[],
+            family_calming_strategies=[],
+        ),
+    )
+
+
+class ScenarioGenerateBindsOwnerTest(unittest.TestCase):
+    """The seam: /scenario/generate knows who paid, and must hand that identity to
+    the GameSession so it survives all the way to persist."""
+
+    def tearDown(self) -> None:
+        app.dependency_overrides.clear()
+
+    def test_generate_stores_authenticated_user_on_session(self) -> None:
+        user_id = str(uuid.uuid4())
+        session_id = str(uuid.uuid4())
+        captured: list[GameSession] = []
+
+        app.dependency_overrides[get_current_user] = lambda: {
+            "id": user_id,
+            "email": "nurse@example.com",
+            "name": "測試護理師",
+            "picture_url": None,
+            "credits": 80,
+        }
+
+        async def _fake_generate(difficulty: str) -> tuple[str, Scenario]:
+            return session_id, _valid_scenario()
+
+        with (
+            patch("routers.scenario.get_pool", return_value=_FakeCreditsPool()),
+            patch("routers.scenario.generate_scenario", side_effect=_fake_generate),
+            patch("routers.scenario.create_session", side_effect=captured.append),
+        ):
+            response = TestClient(app).post(
+                "/api/scenario/generate", json={"difficulty": "medium"}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].user_id, user_id)
 
 
 class PersistFailureLoggingTest(unittest.IsolatedAsyncioTestCase):
