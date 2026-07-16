@@ -132,6 +132,27 @@ class ClassAuthorizationTest(unittest.TestCase):
             r = self._as(role).get(f"/api/classes/{cid}/students/{uid}/sessions")
             self.assertEqual(r.status_code, 403, role)
 
+    def test_only_teacher_can_create_assignment(self) -> None:
+        cid = uuid.uuid4()
+        for role in ("user", "student", "admin"):
+            r = self._as(role).post(
+                f"/api/classes/{cid}/assignments",
+                json={"title": "X", "topic": "Y", "difficulty": "medium"},
+            )
+            self.assertEqual(r.status_code, 403, role)
+
+    def test_only_teacher_can_list_assignments(self) -> None:
+        cid = uuid.uuid4()
+        for role in ("user", "student", "admin"):
+            r = self._as(role).get(f"/api/classes/{cid}/assignments")
+            self.assertEqual(r.status_code, 403, role)
+
+    def test_only_teacher_can_view_completion(self) -> None:
+        cid, aid = uuid.uuid4(), uuid.uuid4()
+        for role in ("user", "student", "admin"):
+            r = self._as(role).get(f"/api/classes/{cid}/assignments/{aid}/completion")
+            self.assertEqual(r.status_code, 403, role)
+
 
 class ClassPassThroughTest(unittest.TestCase):
     """With the role gate satisfied, the happy paths return the shaped payload."""
