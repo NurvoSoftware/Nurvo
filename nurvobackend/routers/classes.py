@@ -364,6 +364,54 @@ async def assignment_completion(
     ]
 
 
+@router.get("/{class_id}/leaderboard")
+async def class_leaderboard(
+    class_id: uuid.UUID,
+    current_user: dict = Depends(require_role("student")),
+) -> dict:
+    """The caller's own rank in the class — anonymized: no other student's name or
+    score is returned, only my_rank / total_students / my_best_score.
+
+    Score is each member's best over their post-join completed sessions (the same
+    joined_at boundary as the teacher views). Members who never played rank last
+    (NULLS LAST), tied. 404 if the caller isn't in the class — nothing about the
+    class leaks to a non-member.
+    """
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            WITH scores AS (
+                SELECT cm.user_id, max(sr.overall_score) AS best
+                FROM public.class_members cm
+                LEFT JOIN public.game_sessions gs
+                    ON gs.user_id = cm.user_id
+                   AND gs.status = 'completed'
+                   AND gs.created_at >= cm.joined_at
+                LEFT JOIN public.score_results sr ON sr.session_id = gs.id
+                WHERE cm.class_id = $1
+                GROUP BY cm.user_id
+            ),
+            ranked AS (
+                SELECT user_id, best,
+                       rank() OVER (ORDER BY best DESC NULLS LAST) AS rk,
+                       count(*) OVER () AS total
+                FROM scores
+            )
+            SELECT rk, best, total FROM ranked WHERE user_id = $2
+            """,
+            class_id,
+            uuid.UUID(current_user["id"]),
+        )
+    if row is None:
+        raise HTTPException(status_code=404, detail="班級不存在")
+    return {
+        "my_rank": row["rk"],
+        "total_students": row["total"],
+        "my_best_score": row["best"],
+    }
+
+
 @router.get("/mine")
 async def my_classes(current_user: dict = Depends(require_role("student"))) -> list[dict]:
     """Classes the calling student has joined."""
