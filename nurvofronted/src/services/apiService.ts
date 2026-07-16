@@ -1,5 +1,7 @@
 import type {
   AdminUser,
+  Assignment,
+  AssignmentCompletion,
   ChatMessage,
   ClassRosterEntry,
   ScenarioDifficulty,
@@ -337,6 +339,29 @@ export async function studentSessions(
   studentId: string,
 ): Promise<SessionSummary[]> {
   return request<SessionSummary[]>(`/classes/${classId}/students/${studentId}/sessions`)
+}
+
+export async function createAssignment(
+  classId: string,
+  data: { title: string; topic: string; difficulty: ScenarioDifficulty; due_at?: string | null },
+): Promise<Assignment> {
+  return request<Assignment>(`/classes/${classId}/assignments`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function listAssignments(classId: string): Promise<Assignment[]> {
+  return request<Assignment[]>(`/classes/${classId}/assignments`)
+}
+
+export async function assignmentCompletion(
+  classId: string,
+  assignmentId: string,
+): Promise<AssignmentCompletion[]> {
+  return request<AssignmentCompletion[]>(
+    `/classes/${classId}/assignments/${assignmentId}/completion`,
+  )
 }
 
 // --- Classes (student) ---

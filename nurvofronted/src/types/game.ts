@@ -50,6 +50,46 @@ export interface SessionSummary {
   level_label: string
 }
 
+/** An assignment as its teacher sees it, with how many students have completed it. */
+export interface Assignment {
+  id: string
+  title: string
+  topic: string
+  difficulty: ScenarioDifficulty
+  due_at: string | null
+  created_at: string
+  completed_by: number
+}
+
+/** One student's progress on an assignment, in the teacher's completion view. */
+export interface AssignmentCompletion {
+  id: string
+  name: string | null
+  email: string
+  attempts: number
+  best_score: number | null
+}
+
+/** An assignment as an assigned student sees it, with their own progress. */
+export interface StudentAssignment {
+  id: string
+  title: string
+  topic: string
+  difficulty: ScenarioDifficulty
+  due_at: string | null
+  class_id: string
+  class_name: string
+  my_attempts: number
+  my_best_score: number | null
+}
+
+/** A student's own standing in a class — anonymized, only their own row. */
+export interface Leaderboard {
+  my_rank: number
+  total_students: number
+  my_best_score: number | null
+}
+
 export interface PatientProfile {
   name: string
   age: number
