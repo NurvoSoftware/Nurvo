@@ -22,7 +22,8 @@ Docker Compose stack.
 | Auth router | Google OAuth 2.0 + email/password login; issues JWT | `nurvobackend/routers/auth.py` |
 | Auth/role deps | `get_current_user` (JWT → DB lookup) and `require_role(*roles)` — the only authorization primitive | `nurvobackend/routers/deps.py` |
 | Admin router | List users, assign roles; `require_role("admin")` | `nurvobackend/routers/admin.py` |
-| Classes router | Teachers create classes + invite codes; students join; teacher score views bounded by `joined_at` | `nurvobackend/routers/classes.py` |
+| Classes router | Teachers create classes + invite codes + assignments; students join; teacher score/completion views and the anonymized leaderboard, all bounded by `joined_at` | `nurvobackend/routers/classes.py` |
+| Assignments router | A student's assigned homework across their classes, with own progress | `nurvobackend/routers/assignments.py` |
 | Sessions router | A user's own game history and per-session transcripts (owner or teacher of owner) | `nurvobackend/routers/sessions.py` |
 | Migrations | Numbered plain SQL, applied by hand (no ORM, so no Alembic) | `nurvobackend/migrations/` |
 | Conversation engine | NPC replies, family interjections, idle→proactive speech | `nurvobackend/services/conversation_engine.py` |
@@ -72,11 +73,11 @@ Game lifecycle (the user journey the data follows):
 - **User registration** — accounts exist only via Google OAuth or manually seeded `password_hash`.
   Self-service sign-up is not built yet, so no code ever writes `password_hash` and email/password
   login is effectively unusable despite the endpoint existing.
-- **Homework and leaderboards** — teachers can create classes, students join by invite code, and
-  teachers can view each student's post-join sessions and transcripts (`/teacher`, `/student`).
-  Assigning specific scenarios as homework, and the anonymized class leaderboard, are not built
-  yet. Sessions only started recording their owner on 2026-07-16; earlier rows have a NULL
-  `user_id` and cannot be attributed, so a teacher never sees pre-fix games.
+- **Attributed history depth** — teachers create classes and topic assignments, students join by
+  code and play assignments free of credit charge, and the anonymized leaderboard ranks by best
+  post-join score. But sessions only started recording their owner on 2026-07-16; earlier rows
+  have a NULL `user_id` and cannot be attributed, so no teacher, history, or leaderboard view
+  reflects games played before then.
 - **Nursing records in transcripts** — the teacher/student transcript view shows the chat
   (`game_sessions.chat_messages`) but not the nurse's written record: that is still only held in
   `session_store` memory (`record.py`) and never persisted.

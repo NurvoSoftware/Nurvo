@@ -8,6 +8,35 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-07-16 — Assignments: no-charge play gated by membership, not a client flag
+
+**Context:** Teachers assign homework; assigned play must not cost credits, while free practice
+still does. The tempting shortcut — a client `is_homework` flag — is a free-game exploit for
+anyone with devtools.
+
+**Decision:** An assignment carries a topic + difficulty. `/generate` takes an optional
+`assignment_id` and, before skipping payment, verifies server-side that the caller is a member of
+the assignment's class (a join on `class_members`). Only then does it skip the credit deduction
+and steer the scenario by the assignment's topic. A non-member or unknown assignment is 404 and
+takes no credits. Scenarios remain AI-generated per play (steered by topic), not pre-stored, so
+students in one assignment get related-but-distinct scenarios.
+
+**Alternatives considered:**
+- Client sends `is_homework` / `free: true` — rejected: unforgeable membership in the DB is the
+  only trustworthy signal; a request flag is attacker-controlled.
+- Pre-generate one fixed scenario per assignment so the whole class plays the identical case —
+  rejected for now: it would rework the generate/persist flow (scenarios aren't stored ahead of
+  play) for a fairness gain the topic approach mostly delivers. Revisit if identical-case grading
+  is needed.
+
+**Consequences:**
+- `game_sessions.assignment_id` (nullable, ON DELETE SET NULL) records which assignment a session
+  fulfilled; deleting an assignment keeps the sessions and scores.
+- The leaderboard and completion views build on the same `joined_at` boundary as the phase-2
+  teacher views — best score is over post-join completed sessions.
+- The membership check reuses `class_members`, so nothing new was needed to enforce it; the seam
+  was already there from phase 2.
+
 ## 2026-07-16 — Classes: joined_at is the teacher's visibility boundary
 
 **Context:** Teachers need to see their students' practice, but students also do free practice
