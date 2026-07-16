@@ -123,6 +123,31 @@ describe('teacher routes', () => {
   })
 })
 
+describe('student route', () => {
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    sessionStorage.clear()
+    localStorage.clear()
+    await router.replace('/')
+    await router.isReady()
+  })
+
+  it('lets a student into /student', async () => {
+    signIn('student')
+    await router.push('/student')
+    expect(router.currentRoute.value.name).toBe('student')
+  })
+
+  it.each<UserRole>(['user', 'teacher', 'admin'])(
+    'redirects a %s away from /student to home',
+    async (role) => {
+      signIn(role)
+      await router.push('/student')
+      expect(router.currentRoute.value.name).toBe('home')
+    },
+  )
+})
+
 describe('existing client routes are unaffected', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())

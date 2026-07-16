@@ -32,6 +32,9 @@ function handleLogout() {
         <router-link v-if="authStore.user?.role === 'teacher'" to="/teacher" class="nav-link">
           我的班級
         </router-link>
+        <router-link v-if="authStore.user?.role === 'student'" to="/student" class="nav-link">
+          我的學習
+        </router-link>
         <img
           v-if="authStore.user?.picture_url"
           :src="authStore.user.picture_url"
