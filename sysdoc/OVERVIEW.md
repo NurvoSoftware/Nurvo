@@ -20,6 +20,9 @@ Docker Compose stack.
 | Frontend SPA | Vue 3 + Vite + TS game UI (6-step flow, chat, dashboard) | `nurvofronted/` (nginx, host `:8080`→`:80`) |
 | Backend API | FastAPI app: scenario gen, chat loop, scoring, STT, auth | `nurvobackend/` (host `:8000`) |
 | Auth router | Google OAuth 2.0 + email/password login; issues JWT | `nurvobackend/routers/auth.py` |
+| Auth/role deps | `get_current_user` (JWT → DB lookup) and `require_role(*roles)` — the only authorization primitive | `nurvobackend/routers/deps.py` |
+| Admin router | List users, assign roles; `require_role("admin")` | `nurvobackend/routers/admin.py` |
+| Migrations | Numbered plain SQL, applied by hand (no ORM, so no Alembic) | `nurvobackend/migrations/` |
 | Conversation engine | NPC replies, family interjections, idle→proactive speech | `nurvobackend/services/conversation_engine.py` |
 | Session store | In-memory game state (lost on restart) | `nurvobackend/session_store.py` |
 | DB persistence | asyncpg pool; best-effort write of completed sessions | `nurvobackend/db.py`, `nurvobackend/persist.py` |
@@ -65,6 +68,11 @@ Game lifecycle (the user journey the data follows):
 - **In-memory sessions** — `GameSession` objects are still stored in-process and lost on restart.
   DB persistence only records *completed* sessions (best-effort, non-blocking).
 - **User registration** — accounts exist only via Google OAuth or manually seeded `password_hash`.
-  Self-service sign-up is not built yet.
+  Self-service sign-up is not built yet, so no code ever writes `password_hash` and email/password
+  login is effectively unusable despite the endpoint existing.
+- **Classes, homework, and per-user history UI** — `users.role` exists (`user` / `student` /
+  `teacher` / `admin`) and admins can assign it at `/admin`, but the teacher and student surfaces
+  themselves are not built. Sessions only started recording their owner on 2026-07-16; earlier
+  rows have a NULL `user_id` and cannot be attributed.
 - **Localization** — Traditional Chinese only.
 - **Native mobile** — web/browser only (responsive layout); no iOS/Android/desktop client.

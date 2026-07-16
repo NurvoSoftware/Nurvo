@@ -8,6 +8,66 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-07-16 — User roles as a single column, read from the DB per request
+
+**Context:** Teacher and student surfaces are being added while the existing B2C client must not
+change. Nothing in the stack had any notion of role.
+
+**Decision:** One `users.role` column, `NOT NULL DEFAULT 'user'`, `CHECK IN ('user', 'student',
+'teacher', 'admin')`. Existing accounts become `'user'` — the B2C client — with no data
+migration. `get_current_user` reads the role from the database on every request; `require_role(*roles)`
+in `routers/deps.py` is the only authorization primitive, returning 403.
+
+**Alternatives considered:**
+- Nullable role for B2C users (the initial ask) — rejected: `WHERE role != 'teacher'` silently
+  drops every NULL row, and that bug raises nothing, returns plausible results, and survives
+  review. Since PG 11 `ADD COLUMN NOT NULL DEFAULT <const>` is metadata-only, both options were
+  free, so semantics decided it.
+- Role as a JWT claim — rejected: `deps.py` already queries `users` every request, so the claim
+  buys no performance, while tokens live `JWT_EXPIRE_DAYS` (7) with no refresh or revocation
+  path. A demoted teacher would keep their access for a week; the only remedy would be rotating
+  `JWT_SECRET_KEY`, logging out every user on the platform.
+- PG enum type — rejected: values can never be removed and asyncpg returns a `str` regardless.
+- `roles` lookup table — rejected: a JOIN on the hottest path for four values that never change.
+
+**Consequences:**
+- Role changes take effect on the next page load; there is no cache to invalidate, because
+  `authStore` never persists the user and re-fetches `/api/auth/me` every load.
+- `auth.py` needed no changes at all — `/auth/me` returns `current_user` verbatim.
+- Role is a **capability** (may this user open a class?), not group membership. Class membership
+  belongs in its own table, so one role column survives the class/homework phases: a student in
+  three classes is one `users` row and three `class_members` rows.
+- Migrations must be applied before the backend that reads them deploys, or every authenticated
+  request 500s and `fetchMe()` turns that into a silent logout. See `sysdoc/RUNBOOK.md`.
+- The frontend router guard is UX only. `authStore.user.role` is client state; `require_role` on
+  the backend is the boundary that holds.
+
+## 2026-07-16 — Session ownership captured at generate time, not scoring time
+
+**Context:** `persist.py` wrote a literal `None` into `game_sessions.user_id`, so completed games
+were never linked to the nurse who played them. Every planned per-user query — score history,
+class leaderboards, homework completion — joins that column and returned nothing.
+
+**Decision:** `GameSession` carries a `user_id`, set from `current_user` in
+`POST /api/scenario/generate` and read by `persist.py`. Identity rides the in-memory session
+object through the whole flow.
+
+**Alternatives considered:**
+- Authenticate `/score/evaluate` and take identity there — rejected as *less* correct, not just
+  bigger: the authoritative owner is whoever paid 30 credits at `/generate`. Reading identity at
+  scoring time would let another logged-in user POST a session id and claim someone else's game.
+- INSERT the row at `/generate` with `status='briefing'` and let `persist.py` upsert it — this is
+  the pre-6/11 architecture, and the old dump shows its cost: 97 of 155 rows were orphaned
+  `briefing` records. Also adds a DB write to the hot path.
+
+**Consequences:**
+- Sessions completed before this fix cannot be back-filled; per-user history starts here.
+- `game_sessions.user_id` stays nullable while those legacy NULL rows exist. Tighten it to
+  NOT NULL once they are cleaned up.
+- `persist.py`'s `except` now uses `log.exception`. The previous `log.error` hid the traceback,
+  which is why this survived from the module's first commit — worth remembering that the
+  best-effort persistence decision below is only safe if failures are actually visible.
+
 ## 2026-06-11 — JWT auth with Google OAuth + email/password; token in URL hash
 
 **Context:** The game needs to know who is playing (for session persistence and future progress
