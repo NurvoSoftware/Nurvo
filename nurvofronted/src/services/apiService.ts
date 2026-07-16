@@ -4,10 +4,12 @@ import type {
   AssignmentCompletion,
   ChatMessage,
   ClassRosterEntry,
+  Leaderboard,
   ScenarioDifficulty,
   ScenarioGenerateResponse,
   ScoreResult,
   SessionSummary,
+  StudentAssignment,
   StudentClass,
   TeacherClass,
   UserRole,
@@ -231,13 +233,14 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export async function generateScenario(
   difficulty: ScenarioDifficulty = 'medium',
+  assignmentId?: string | null,
 ): Promise<ScenarioGenerateResponse> {
   if (USE_MOCK_API) {
     return createMockScenarioResponse(difficulty)
   }
   return request<ScenarioGenerateResponse>('/scenario/generate', {
     method: 'POST',
-    body: JSON.stringify({ difficulty }),
+    body: JSON.stringify({ difficulty, assignment_id: assignmentId ?? null }),
   })
 }
 
@@ -372,6 +375,14 @@ export async function joinClass(inviteCode: string): Promise<{ id: string; name:
 
 export async function myClasses(): Promise<StudentClass[]> {
   return request<StudentClass[]>('/classes/mine')
+}
+
+export async function myAssignments(): Promise<StudentAssignment[]> {
+  return request<StudentAssignment[]>('/assignments/mine')
+}
+
+export async function classLeaderboard(classId: string): Promise<Leaderboard> {
+  return request<Leaderboard>(`/classes/${classId}/leaderboard`)
 }
 
 // --- Sessions (own history + transcript) ---

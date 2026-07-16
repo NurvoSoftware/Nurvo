@@ -1,11 +1,36 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import NavBar from '@/components/shared/NavBar.vue'
-import { joinClass, myClasses, mySessions, sessionTranscript } from '@/services/apiService'
-import type { ChatMessage, SessionSummary, StudentClass } from '@/types/game'
+import {
+  classLeaderboard,
+  joinClass,
+  myAssignments,
+  myClasses,
+  mySessions,
+  sessionTranscript,
+} from '@/services/apiService'
+import { useScenarioStore } from '@/stores/scenarioStore'
+import { useGameStore } from '@/stores/gameStore'
+import { useAuthStore } from '@/stores/authStore'
+import type {
+  ChatMessage,
+  Leaderboard,
+  ScenarioDifficulty,
+  SessionSummary,
+  StudentAssignment,
+  StudentClass,
+} from '@/types/game'
+
+const router = useRouter()
+const scenarioStore = useScenarioStore()
+const gameStore = useGameStore()
+const authStore = useAuthStore()
 
 const classes = ref<StudentClass[]>([])
+const leaderboards = ref<Record<string, Leaderboard>>({})
+const assignments = ref<StudentAssignment[]>([])
 const sessions = ref<SessionSummary[]>([])
 const loading = ref(true)
 const loadError = ref('')
@@ -15,9 +40,18 @@ const joining = ref(false)
 const joinError = ref('')
 const joinOk = ref('')
 
+const starting = ref<string | null>(null)
+const startError = ref('')
+
 const expandedSession = ref<string | null>(null)
 const transcriptBySession = ref<Record<string, ChatMessage[]>>({})
 const transcriptLoading = ref<string | null>(null)
+
+const DIFFICULTY_LABEL: Record<ScenarioDifficulty, string> = {
+  easy: '簡單',
+  medium: '中等',
+  hard: '困難',
+}
 
 onMounted(load)
 
@@ -25,12 +59,32 @@ async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    ;[classes.value, sessions.value] = await Promise.all([myClasses(), mySessions()])
+    ;[classes.value, assignments.value, sessions.value] = await Promise.all([
+      myClasses(),
+      myAssignments(),
+      mySessions(),
+    ])
+    await loadLeaderboards()
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : '載入失敗'
   } finally {
     loading.value = false
   }
+}
+
+async function loadLeaderboards() {
+  const entries = await Promise.all(
+    classes.value.map(async (c) => {
+      try {
+        return [c.id, await classLeaderboard(c.id)] as const
+      } catch {
+        return null
+      }
+    }),
+  )
+  const map: Record<string, Leaderboard> = {}
+  for (const e of entries) if (e) map[e[0]] = e[1]
+  leaderboards.value = map
 }
 
 async function onJoin() {
@@ -43,11 +97,29 @@ async function onJoin() {
     const joined = await joinClass(value)
     joinOk.value = `已加入「${joined.name}」`
     code.value = ''
-    classes.value = await myClasses()
+    await load()
   } catch (err) {
     joinError.value = err instanceof Error ? err.message : '加入失敗'
   } finally {
     joining.value = false
+  }
+}
+
+async function startAssignment(a: StudentAssignment) {
+  if (starting.value) return
+  starting.value = a.id
+  startError.value = ''
+  try {
+    gameStore.reset()
+    scenarioStore.reset()
+    // Assignment play passes assignment_id, so the backend charges no credits and
+    // steers the scenario by the assignment's topic.
+    await scenarioStore.fetchScenario(a.difficulty, a.id)
+    await authStore.fetchMe()
+    await router.push({ name: 'briefing' })
+  } catch (err) {
+    startError.value = err instanceof Error ? err.message : '無法開始作業，請稍後再試'
+    starting.value = null
   }
 }
 
@@ -80,6 +152,23 @@ function senderLabel(sender: string): string {
 function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString('zh-TW') : '—'
 }
+
+// Helpers rather than inline template access: the v-if guard on leaderboards[id]
+// does not narrow repeated indexing under noUncheckedIndexedAccess.
+function rankText(classId: string): string {
+  const lb = leaderboards.value[classId]
+  return lb ? `第 ${lb.my_rank} / ${lb.total_students} 名` : ''
+}
+
+function scoreText(classId: string): string {
+  const lb = leaderboards.value[classId]
+  if (!lb) return ''
+  return lb.my_best_score !== null ? `最高分 ${lb.my_best_score}` : '尚無成績'
+}
+
+function isOverdue(iso: string | null): boolean {
+  return !!iso && new Date(iso) < new Date()
+}
 </script>
 
 <template>
@@ -89,7 +178,7 @@ function formatDate(iso: string | null): string {
     <main class="student-main">
       <header class="page-header">
         <h1>我的學習</h1>
-        <p class="subtitle">用教師給的邀請碼加入班級，並回顧自己的練習成績。</p>
+        <p class="subtitle">用教師給的邀請碼加入班級，完成作業並回顧成績。</p>
       </header>
 
       <section class="card join-card">
@@ -116,14 +205,49 @@ function formatDate(iso: string | null): string {
       </div>
 
       <section class="card">
+        <h2>作業</h2>
+        <p v-if="loading" class="muted-sm">載入中…</p>
+        <p v-else-if="assignments.length === 0" class="muted-sm">目前沒有被指派的作業。</p>
+        <ul v-else class="assignment-list">
+          <li v-for="a in assignments" :key="a.id" class="assignment">
+            <div class="assignment-info">
+              <div class="assignment-title-row">
+                <span class="assignment-title">{{ a.title }}</span>
+                <span class="diff-badge">{{ DIFFICULTY_LABEL[a.difficulty] }}</span>
+                <span v-if="a.my_attempts > 0" class="done-badge">已完成</span>
+                <span v-else-if="isOverdue(a.due_at)" class="overdue-badge">已逾期</span>
+              </div>
+              <div class="assignment-sub">
+                <span class="assignment-class">{{ a.class_name }}</span>
+                <span v-if="a.due_at" class="muted-sm">截止 {{ formatDate(a.due_at) }}</span>
+                <span v-if="a.my_best_score !== null" class="muted-sm">
+                  最高分 {{ a.my_best_score }}
+                </span>
+              </div>
+            </div>
+            <button class="btn-start" :disabled="starting === a.id" @click="startAssignment(a)">
+              {{ starting === a.id ? '準備中…' : a.my_attempts > 0 ? '再做一次' : '開始' }}
+            </button>
+          </li>
+        </ul>
+        <p v-if="startError" class="inline-error">{{ startError }}</p>
+        <p class="hint">作業練習不扣點。</p>
+      </section>
+
+      <section class="card">
         <h2>我的班級</h2>
         <p v-if="loading" class="muted-sm">載入中…</p>
         <p v-else-if="classes.length === 0" class="muted-sm">還沒有加入任何班級。</p>
         <ul v-else class="class-list">
           <li v-for="cls in classes" :key="cls.id" class="class-item">
-            <span class="class-name">{{ cls.name }}</span>
-            <span class="class-teacher">教師：{{ cls.teacher_name ?? '—' }}</span>
-            <span class="muted-sm">加入於 {{ formatDate(cls.joined_at) }}</span>
+            <div class="class-info">
+              <span class="class-name">{{ cls.name }}</span>
+              <span class="class-teacher">教師：{{ cls.teacher_name ?? '—' }}</span>
+            </div>
+            <div v-if="rankText(cls.id)" class="rank">
+              <span class="rank-value">{{ rankText(cls.id) }}</span>
+              <span class="rank-score">{{ scoreText(cls.id) }}</span>
+            </div>
           </li>
         </ul>
       </section>
@@ -237,6 +361,100 @@ function formatDate(iso: string | null): string {
   background: #93c5fd;
   cursor: not-allowed;
 }
+
+/* assignments */
+.assignment-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.assignment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: #f8fafc;
+  border-radius: 10px;
+}
+.assignment-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+.assignment-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--nurvo-text-primary);
+}
+.diff-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.done-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.overdue-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.assignment-sub {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.assignment-class {
+  font-size: 13px;
+  color: #475569;
+}
+.btn-start {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: #2563eb;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.btn-start:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+.btn-start:disabled {
+  background: #93c5fd;
+  cursor: not-allowed;
+}
+.hint {
+  font-size: 12px;
+  color: #94a3b8;
+  margin: 10px 0 0;
+}
+
+/* classes + rank */
 .class-list {
   list-style: none;
   padding: 0;
@@ -247,12 +465,17 @@ function formatDate(iso: string | null): string {
 }
 .class-item {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 14px;
-  padding: 10px 12px;
+  padding: 12px;
   background: #f8fafc;
   border-radius: 10px;
-  flex-wrap: wrap;
+}
+.class-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .class-name {
   font-size: 15px;
@@ -263,6 +486,23 @@ function formatDate(iso: string | null): string {
   font-size: 13px;
   color: #475569;
 }
+.rank {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.rank-value {
+  font-size: 15px;
+  font-weight: 800;
+  color: #2563eb;
+}
+.rank-score {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* sessions */
 .session-list {
   list-style: none;
   padding: 0;

@@ -34,14 +34,17 @@ export const useScenarioStore = defineStore('scenario', () => {
     }
   }
 
-  async function fetchScenario(difficulty: ScenarioDifficulty = 'medium') {
+  async function fetchScenario(
+    difficulty: ScenarioDifficulty = 'medium',
+    assignmentId?: string | null,
+  ) {
     if (loading.value) return
     const gameStore = useGameStore()
     loading.value = true
     gameStore.setStatus('generating')
 
     try {
-      const response = await generateScenario(difficulty)
+      const response = await generateScenario(difficulty, assignmentId)
       scenario.value = response.scenario
       gameStore.setSessionId(response.session_id)
       gameStore.setStatus('briefing')
