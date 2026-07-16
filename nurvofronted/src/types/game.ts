@@ -1,9 +1,18 @@
+/** 'user' is the existing B2C client — the default every account starts on. */
+export type UserRole = 'user' | 'student' | 'teacher' | 'admin'
+
 export interface User {
   id: string
   email: string
   name: string | null
   picture_url: string | null
   credits: number
+  role: UserRole
+}
+
+/** A row in the admin user table — User plus the signup date, which only admins see. */
+export interface AdminUser extends User {
+  created_at: string
 }
 
 export interface PatientProfile {

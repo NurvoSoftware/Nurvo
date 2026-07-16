@@ -1,4 +1,10 @@
-import type { ScenarioDifficulty, ScenarioGenerateResponse, ScoreResult } from '@/types/game'
+import type {
+  AdminUser,
+  ScenarioDifficulty,
+  ScenarioGenerateResponse,
+  ScoreResult,
+  UserRole,
+} from '@/types/game'
 
 const API_BASE = '/api'
 const MAX_RETRIES = 2
@@ -287,5 +293,18 @@ export async function evaluateScore(sessionId: string): Promise<ScoreResult> {
   return request<ScoreResult>('/score/evaluate', {
     method: 'POST',
     body: JSON.stringify({ session_id: sessionId }),
+  })
+}
+
+// --- Admin (role assignment) ---
+
+export async function listUsers(): Promise<AdminUser[]> {
+  return request<AdminUser[]>('/admin/users')
+}
+
+export async function updateUserRole(userId: string, role: UserRole): Promise<AdminUser> {
+  return request<AdminUser>(`/admin/users/${userId}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
   })
 }

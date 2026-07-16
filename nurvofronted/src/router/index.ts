@@ -1,8 +1,23 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
+import type { UserRole } from '@/types/game'
 import HomeView from '../views/HomeView.vue'
 
-const PROTECTED = new Set(['level-select', 'briefing', 'scene', 'record', 'dashboard'])
+const ROLE_GUARDS: Record<string, UserRole[]> = {
+  admin: ['admin'],
+}
+
+// Derived, not hand-listed: a role-gated route is always auth-gated too. Keeping
+// two parallel sets in sync by memory is how you end up running a role check on a
+// visitor whose authStore.user is still null.
+const PROTECTED = new Set([
+  'level-select',
+  'briefing',
+  'scene',
+  'record',
+  'dashboard',
+  ...Object.keys(ROLE_GUARDS),
+])
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -47,16 +62,32 @@ const router = createRouter({
       name: 'dashboard',
       component: () => import('../views/DashboardView.vue'),
     },
+    {
+      path: '/admin',
+      name: 'admin',
+      component: () => import('../views/AdminView.vue'),
+    },
   ],
 })
 
+// This guard is UX, not security: authStore.user.role is client state and anyone
+// can edit it in devtools. require_role on the backend is the real boundary.
 router.beforeEach((to) => {
-  if (PROTECTED.has(to.name as string)) {
-    const authStore = useAuthStore()
-    if (!authStore.isAuthenticated) {
-      sessionStorage.setItem('nurvo_redirect', to.fullPath)
-      return { name: 'login' }
-    }
+  const name = to.name as string
+  if (!PROTECTED.has(name)) return
+
+  const authStore = useAuthStore()
+  if (!authStore.isAuthenticated) {
+    sessionStorage.setItem('nurvo_redirect', to.fullPath)
+    return { name: 'login' }
+  }
+
+  const allowed = ROLE_GUARDS[name]
+  if (allowed && !allowed.includes(authStore.user!.role)) {
+    // Home, not login: they are authenticated, so bouncing them to a login page
+    // they would immediately pass is a redirect loop and a lie about the problem.
+    // Deliberately no nurvo_redirect — logging in again will not grant the role.
+    return { name: 'home' }
   }
 })
 
