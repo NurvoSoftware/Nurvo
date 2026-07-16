@@ -22,6 +22,8 @@ Docker Compose stack.
 | Auth router | Google OAuth 2.0 + email/password login; issues JWT | `nurvobackend/routers/auth.py` |
 | Auth/role deps | `get_current_user` (JWT → DB lookup) and `require_role(*roles)` — the only authorization primitive | `nurvobackend/routers/deps.py` |
 | Admin router | List users, assign roles; `require_role("admin")` | `nurvobackend/routers/admin.py` |
+| Classes router | Teachers create classes + invite codes; students join; teacher score views bounded by `joined_at` | `nurvobackend/routers/classes.py` |
+| Sessions router | A user's own game history and per-session transcripts (owner or teacher of owner) | `nurvobackend/routers/sessions.py` |
 | Migrations | Numbered plain SQL, applied by hand (no ORM, so no Alembic) | `nurvobackend/migrations/` |
 | Conversation engine | NPC replies, family interjections, idle→proactive speech | `nurvobackend/services/conversation_engine.py` |
 | Session store | In-memory game state (lost on restart) | `nurvobackend/session_store.py` |
@@ -70,9 +72,13 @@ Game lifecycle (the user journey the data follows):
 - **User registration** — accounts exist only via Google OAuth or manually seeded `password_hash`.
   Self-service sign-up is not built yet, so no code ever writes `password_hash` and email/password
   login is effectively unusable despite the endpoint existing.
-- **Classes, homework, and per-user history UI** — `users.role` exists (`user` / `student` /
-  `teacher` / `admin`) and admins can assign it at `/admin`, but the teacher and student surfaces
-  themselves are not built. Sessions only started recording their owner on 2026-07-16; earlier
-  rows have a NULL `user_id` and cannot be attributed.
+- **Homework and leaderboards** — teachers can create classes, students join by invite code, and
+  teachers can view each student's post-join sessions and transcripts (`/teacher`, `/student`).
+  Assigning specific scenarios as homework, and the anonymized class leaderboard, are not built
+  yet. Sessions only started recording their owner on 2026-07-16; earlier rows have a NULL
+  `user_id` and cannot be attributed, so a teacher never sees pre-fix games.
+- **Nursing records in transcripts** — the teacher/student transcript view shows the chat
+  (`game_sessions.chat_messages`) but not the nurse's written record: that is still only held in
+  `session_store` memory (`record.py`) and never persisted.
 - **Localization** — Traditional Chinese only.
 - **Native mobile** — web/browser only (responsive layout); no iOS/Android/desktop client.

@@ -8,6 +8,36 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-07-16 — Classes: joined_at is the teacher's visibility boundary
+
+**Context:** Teachers need to see their students' practice, but students also do free practice
+they pay for themselves, and a student can be in several classes. The question is which of a
+student's sessions a teacher may see.
+
+**Decision:** `class_members(class_id, user_id, joined_at)` as a many-to-many table. `joined_at`
+is an authorization boundary, not just metadata: every teacher-facing query filters
+`game_sessions.created_at >= joined_at`, so a teacher sees a student's games only from when they
+joined — including that student's free practice, but nothing from before. The transcript
+endpoint resolves both access paths in one WHERE (caller owns the session, or teaches a class its
+owner joined before playing it) and 404s otherwise.
+
+**Alternatives considered:**
+- Teacher sees all of a student's sessions — rejected: exposes practice a student did before ever
+  meeting this teacher, a privacy leak.
+- `users.class_id` single column — rejected: a student is in many classes; membership is a
+  relationship, not a user attribute (the same capability-vs-relationship split as roles).
+- Join is ON CONFLICT DO NOTHING rather than updating joined_at — chosen so re-submitting a code
+  can't push joined_at forward and hide sessions. There is no "leave" yet; re-join semantics wait
+  for one.
+
+**Consequences:**
+- Ownership failures (another teacher's class, a transcript you don't teach) return 404, not 403,
+  matching the phase-1 rule: "this exists but isn't yours" is a fact worth withholding.
+- The boundary is enforced in SQL, so it holds regardless of what the client requests; it is
+  covered by integration tests against a real DB (a session before joining and one after).
+- Homework will hang off this: an assignment references a class, and "assigned homework doesn't
+  cost credits" must be verified server-side against class membership, never a client flag.
+
 ## 2026-07-16 — User roles as a single column, read from the DB per request
 
 **Context:** Teacher and student surfaces are being added while the existing B2C client must not
