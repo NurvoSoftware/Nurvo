@@ -19,7 +19,6 @@ env/
 *.sql
 !nurvobackend/migrations/*.sql
 !nurvo_schema.sql
-!nurvo_example.sql
 
 # General
 .DS_Store
