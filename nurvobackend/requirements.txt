@@ -9,3 +9,8 @@ python-multipart>=0.0.18
 asyncpg>=0.30.0
 PyJWT>=2.8.0
 passlib[bcrypt]>=1.7.4
+# passlib 1.7.4 reads bcrypt.__about__.__version__, which bcrypt removed in 4.1+
+# (and 5.x). Without it passlib fails to load the backend and hash/verify raise,
+# so POST /auth/login 500s for every account. Pin to the 4.0.x line until passlib
+# ships a fix or we move off passlib to the bcrypt library directly.
+bcrypt<4.1
