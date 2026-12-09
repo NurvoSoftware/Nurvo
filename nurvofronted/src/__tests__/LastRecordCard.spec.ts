@@ -51,7 +51,13 @@ describe('LastRecordCard', () => {
         hallucination_flags: [],
         total_score: 70,
       },
-      coaching_summary: { strengths: '好', actionable_improvements: '回應家屬對手術延期的擔憂' },
+      jse_evaluation: {
+        perspective_taking: { score: 3, positive_quotes: [], negative_quotes: [], feedback: '' },
+        compassionate_care: { score: 4, positive_quotes: [], negative_quotes: [], feedback: '' },
+        standing_in_shoes: { score: 2, positive_quotes: [], negative_quotes: [], feedback: '' },
+        total_score: 9,
+      },
+      coaching_summary: { strengths: '有量測生命徵象並提供保暖', actionable_improvements: '回應家屬對手術延期的擔憂' },
     }
 
     const wrapper = mount(LastRecordCard, {
@@ -64,6 +70,11 @@ describe('LastRecordCard', () => {
     expect(text).toContain('R 建議')
     expect(text).toContain('11')
     expect(text).toContain('回應家屬對手術延期的擔憂')
+    // A complete summary: both tracks' totals, the strengths and the next improvement in full.
+    expect(wrapper.find('.last-record-score').text()).toContain('同理心 9/15')
+    const summary = wrapper.find('.last-record-summary')
+    expect(summary.text()).toContain('有量測生命徵象並提供保暖')
+    expect(summary.text()).toContain('回應家屬對手術延期的擔憂')
     // I always gets its own line, even when it is not the weakest section.
     const iLine = wrapper.find('.last-record-identification')
     expect(iLine.text()).toContain('I 身分確認')
@@ -93,8 +104,10 @@ describe('LastRecordCard', () => {
     )
   })
 
-  it('legacy records have no I line', () => {
+  it('legacy records have no I line and keep their improvement list', () => {
     const wrapper = mount(LastRecordCard, { props: { record }, global: { stubs: { RouterLink: RouterLinkStub } } })
     expect(wrapper.find('.last-record-identification').exists()).toBe(false)
+    expect(wrapper.find('.last-record-summary').exists()).toBe(false)
+    expect(wrapper.text()).toContain('多安撫家屬')
   })
 })

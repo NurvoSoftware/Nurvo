@@ -39,10 +39,10 @@ const identification = computed(() => {
   return { score: item.score, advice }
 })
 
-const topImprovements = computed(() => {
-  const advice = props.record.coaching_summary?.actionable_improvements
-  return advice ? [advice] : props.record.improvements.slice(0, 3)
-})
+// New-rubric records show the full coaching summary instead; this list is legacy only.
+const topImprovements = computed(() =>
+  props.record.coaching_summary ? [] : props.record.improvements.slice(0, 3),
+)
 
 const sbarGaps = computed(() => {
   const sbar = props.record.sbar_analysis
@@ -69,6 +69,7 @@ const sbarGaps = computed(() => {
       </div>
       <p class="last-record-score">
         <small v-if="record.isbar_evaluation">ISBAR </small>{{ record.overall_score }}<span>/100</span>
+        <small v-if="record.jse_evaluation" class="jse-total">同理心 {{ record.jse_evaluation.total_score }}/15</small>
       </p>
     </header>
 
@@ -80,6 +81,11 @@ const sbarGaps = computed(() => {
       </div>
 
       <div class="last-record-detail">
+        <div v-if="record.coaching_summary" class="last-record-summary">
+          <p class="block-label">本次總結</p>
+          <p><strong>亮點：</strong>{{ record.coaching_summary.strengths }}</p>
+          <p><strong>下次優先改進：</strong>{{ record.coaching_summary.actionable_improvements }}</p>
+        </div>
         <p v-if="identification" class="last-record-identification">
           <span class="identification-tag">I 身分確認 {{ identification.score }}/20</span>
           {{ identification.advice }}
@@ -159,7 +165,7 @@ const sbarGaps = computed(() => {
 }
 
 .last-record-identification {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 13px;
   line-height: 1.6;
   color: #44403c;
@@ -224,6 +230,23 @@ const sbarGaps = computed(() => {
 .last-record-detail {
   flex: 1;
   min-width: 0;
+}
+
+.last-record-summary {
+  margin-bottom: 10px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #334155;
+}
+
+.last-record-summary p:not(.block-label) {
+  margin: 0 0 4px;
+}
+
+.last-record-score .jse-total {
+  display: block;
+  margin-top: 4px;
+  text-align: right;
 }
 
 .last-record-improvements {
