@@ -1,10 +1,12 @@
 """Scenario generation router."""
 
+import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from db import get_pool
 from models.chat import GameSession, SessionStatus
 from models.scenario import Scenario
 from prompts.patient_conversation import build_patient_prompt
@@ -18,6 +20,7 @@ router = APIRouter(prefix="/scenario", tags=["scenario"])
 
 class GenerateScenarioRequest(BaseModel):
     difficulty: Literal["easy", "medium", "hard"] = "medium"
+    assignment_id: str | None = None
 
 
 @router.get("/{session_id}/background")
@@ -42,8 +45,35 @@ async def generate_scenario_endpoint(
     body: GenerateScenarioRequest,
     current_user: dict = Depends(get_current_user),
 ) -> dict:
-    """Generate a new scenario and create a game session."""
-    session_id, scenario = await generate_scenario(body.difficulty)
+    """Generate a new scenario and create a game session.
+
+    Free practice uses the requested difficulty. Assignment-driven play uses the
+    assignment's topic and difficulty — but only after verifying server-side that the
+    caller is a member of the assignment's class.
+    """
+    if body.assignment_id:
+        async with get_pool().acquire() as conn:
+            assignment = await conn.fetchrow(
+                """
+                SELECT a.topic, a.difficulty
+                FROM public.assignments a
+                JOIN public.class_members cm ON cm.class_id = a.class_id
+                WHERE a.id = $1 AND cm.user_id = $2
+                """,
+                uuid.UUID(body.assignment_id),
+                uuid.UUID(current_user["id"]),
+            )
+        # 404, not 403: whether an assignment exists in a class you're not in is not
+        # something to confirm.
+        if assignment is None:
+            raise HTTPException(status_code=404, detail="找不到作業，或你不在該班級")
+        difficulty = assignment["difficulty"]
+        topic = assignment["topic"]
+    else:
+        difficulty = body.difficulty
+        topic = None
+
+    session_id, scenario = await generate_scenario(difficulty, topic)
 
     # Build system prompts for patient and family NPCs
     patient = scenario.patient_profile
@@ -81,6 +111,7 @@ async def generate_scenario_endpoint(
     game_session = GameSession(
         session_id=session_id,
         user_id=current_user["id"],
+        assignment_id=body.assignment_id,
         scenario_data=scenario.model_dump(),
         status=SessionStatus.BRIEFING,
         patient_system_prompt=patient_system_prompt,

@@ -37,6 +37,125 @@ does not affect the weighted score. Persisted as nullable `score_results.sbar_an
 - `users.onboarded_at` for the cookbook prompt — rejected for now: a non-mandatory hint does not
   justify a migration; cost is that it re-appears on a new browser.
 
+## 2026-07-16 — Assignments: no-charge play gated by membership, not a client flag
+
+**Context:** Teachers assign homework; assigned play must not cost credits, while free practice
+still does. The tempting shortcut — a client `is_homework` flag — is a free-game exploit for
+anyone with devtools.
+
+**Decision:** An assignment carries a topic + difficulty. `/generate` takes an optional
+`assignment_id` and, before skipping payment, verifies server-side that the caller is a member of
+the assignment's class (a join on `class_members`). Only then does it skip the credit deduction
+and steer the scenario by the assignment's topic. A non-member or unknown assignment is 404 and
+takes no credits. Scenarios remain AI-generated per play (steered by topic), not pre-stored, so
+students in one assignment get related-but-distinct scenarios.
+
+**Alternatives considered:**
+- Client sends `is_homework` / `free: true` — rejected: unforgeable membership in the DB is the
+  only trustworthy signal; a request flag is attacker-controlled.
+- Pre-generate one fixed scenario per assignment so the whole class plays the identical case —
+  rejected for now: it would rework the generate/persist flow (scenarios aren't stored ahead of
+  play) for a fairness gain the topic approach mostly delivers. Revisit if identical-case grading
+  is needed.
+
+**Consequences:**
+- `game_sessions.assignment_id` (nullable, ON DELETE SET NULL) records which assignment a session
+  fulfilled; deleting an assignment keeps the sessions and scores.
+- The leaderboard and completion views build on the same `joined_at` boundary as the phase-2
+  teacher views — best score is over post-join completed sessions.
+- The membership check reuses `class_members`, so nothing new was needed to enforce it; the seam
+  was already there from phase 2.
+
+## 2026-07-16 — Classes: joined_at is the teacher's visibility boundary
+
+**Context:** Teachers need to see their students' practice, but students also do free practice
+they pay for themselves, and a student can be in several classes. The question is which of a
+student's sessions a teacher may see.
+
+**Decision:** `class_members(class_id, user_id, joined_at)` as a many-to-many table. `joined_at`
+is an authorization boundary, not just metadata: every teacher-facing query filters
+`game_sessions.created_at >= joined_at`, so a teacher sees a student's games only from when they
+joined — including that student's free practice, but nothing from before. The transcript
+endpoint resolves both access paths in one WHERE (caller owns the session, or teaches a class its
+owner joined before playing it) and 404s otherwise.
+
+**Alternatives considered:**
+- Teacher sees all of a student's sessions — rejected: exposes practice a student did before ever
+  meeting this teacher, a privacy leak.
+- `users.class_id` single column — rejected: a student is in many classes; membership is a
+  relationship, not a user attribute (the same capability-vs-relationship split as roles).
+- Join is ON CONFLICT DO NOTHING rather than updating joined_at — chosen so re-submitting a code
+  can't push joined_at forward and hide sessions. There is no "leave" yet; re-join semantics wait
+  for one.
+
+**Consequences:**
+- Ownership failures (another teacher's class, a transcript you don't teach) return 404, not 403,
+  matching the phase-1 rule: "this exists but isn't yours" is a fact worth withholding.
+- The boundary is enforced in SQL, so it holds regardless of what the client requests; it is
+  covered by integration tests against a real DB (a session before joining and one after).
+- Homework will hang off this: an assignment references a class, and "assigned homework doesn't
+  cost credits" must be verified server-side against class membership, never a client flag.
+
+## 2026-07-16 — User roles as a single column, read from the DB per request
+
+**Context:** Teacher and student surfaces are being added while the existing B2C client must not
+change. Nothing in the stack had any notion of role.
+
+**Decision:** One `users.role` column, `NOT NULL DEFAULT 'user'`, `CHECK IN ('user', 'student',
+'teacher', 'admin')`. Existing accounts become `'user'` — the B2C client — with no data
+migration. `get_current_user` reads the role from the database on every request; `require_role(*roles)`
+in `routers/deps.py` is the only authorization primitive, returning 403.
+
+**Alternatives considered:**
+- Nullable role for B2C users (the initial ask) — rejected: `WHERE role != 'teacher'` silently
+  drops every NULL row, and that bug raises nothing, returns plausible results, and survives
+  review. Since PG 11 `ADD COLUMN NOT NULL DEFAULT <const>` is metadata-only, both options were
+  free, so semantics decided it.
+- Role as a JWT claim — rejected: `deps.py` already queries `users` every request, so the claim
+  buys no performance, while tokens live `JWT_EXPIRE_DAYS` (7) with no refresh or revocation
+  path. A demoted teacher would keep their access for a week; the only remedy would be rotating
+  `JWT_SECRET_KEY`, logging out every user on the platform.
+- PG enum type — rejected: values can never be removed and asyncpg returns a `str` regardless.
+- `roles` lookup table — rejected: a JOIN on the hottest path for four values that never change.
+
+**Consequences:**
+- Role changes take effect on the next page load; there is no cache to invalidate, because
+  `authStore` never persists the user and re-fetches `/api/auth/me` every load.
+- `auth.py` needed no changes at all — `/auth/me` returns `current_user` verbatim.
+- Role is a **capability** (may this user open a class?), not group membership. Class membership
+  belongs in its own table, so one role column survives the class/homework phases: a student in
+  three classes is one `users` row and three `class_members` rows.
+- Migrations must be applied before the backend that reads them deploys, or every authenticated
+  request 500s and `fetchMe()` turns that into a silent logout. See `sysdoc/RUNBOOK.md`.
+- The frontend router guard is UX only. `authStore.user.role` is client state; `require_role` on
+  the backend is the boundary that holds.
+
+## 2026-07-16 — Session ownership captured at generate time, not scoring time
+
+**Context:** `persist.py` wrote a literal `None` into `game_sessions.user_id`, so completed games
+were never linked to the nurse who played them. Every planned per-user query — score history,
+class leaderboards, homework completion — joins that column and returned nothing.
+
+**Decision:** `GameSession` carries a `user_id`, set from `current_user` in
+`POST /api/scenario/generate` and read by `persist.py`. Identity rides the in-memory session
+object through the whole flow.
+
+**Alternatives considered:**
+- Authenticate `/score/evaluate` and take identity there — rejected as *less* correct, not just
+  bigger: the authoritative owner is whoever paid 30 credits at `/generate`. Reading identity at
+  scoring time would let another logged-in user POST a session id and claim someone else's game.
+- INSERT the row at `/generate` with `status='briefing'` and let `persist.py` upsert it — this is
+  the pre-6/11 architecture, and the old dump shows its cost: 97 of 155 rows were orphaned
+  `briefing` records. Also adds a DB write to the hot path.
+
+**Consequences:**
+- Sessions completed before this fix cannot be back-filled; per-user history starts here.
+- `game_sessions.user_id` stays nullable while those legacy NULL rows exist. Tighten it to
+  NOT NULL once they are cleaned up.
+- `persist.py`'s `except` now uses `log.exception`. The previous `log.error` hid the traceback,
+  which is why this survived from the module's first commit — worth remembering that the
+  best-effort persistence decision below is only safe if failures are actually visible.
+
 ## 2026-06-20 — Baseline HTTP security headers (per-layer) + self-hosted font
 
 **Context:** An HCL AppScan scan of the production deployment flagged 11 issues, mostly missing

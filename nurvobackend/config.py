@@ -77,6 +77,13 @@ GOOGLE_REDIRECT_URI: str = os.getenv(
 )
 FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
 JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "")
+if not JWT_SECRET_KEY:
+    raise RuntimeError(
+        "JWT_SECRET_KEY is not set. HS256 signs and verifies with an empty key just "
+        "fine, so anyone could forge a token for any user — including an admin. "
+        "Set it in nurvobackend/.env; generate one with:\n"
+        '  python -c "import secrets; print(secrets.token_urlsafe(32))"'
+    )
 JWT_EXPIRE_DAYS: int = int(os.getenv("JWT_EXPIRE_DAYS", "7"))
 
 

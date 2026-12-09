@@ -40,6 +40,16 @@ function handleLogout() {
 
     <div class="nav-auth">
       <template v-if="authStore.isAuthenticated">
+        <!-- Renders nothing for every other role, so the B2C navbar is unchanged. -->
+        <router-link v-if="authStore.user?.role === 'admin'" to="/admin" class="nav-link">
+          使用者管理
+        </router-link>
+        <router-link v-if="authStore.user?.role === 'teacher'" to="/teacher" class="nav-link">
+          我的班級
+        </router-link>
+        <router-link v-if="authStore.user?.role === 'student'" to="/student" class="nav-link">
+          我的學習
+        </router-link>
         <img
           v-if="authStore.user?.picture_url"
           :src="authStore.user.picture_url"
@@ -102,6 +112,19 @@ function handleLogout() {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.nav-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1d4ed8;
+  text-decoration: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  transition: background-color 0.2s;
+}
+.nav-link:hover {
+  background: #eff6ff;
 }
 
 .user-avatar {

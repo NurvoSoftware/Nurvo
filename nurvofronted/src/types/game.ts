@@ -1,8 +1,92 @@
+/** 'user' is the existing B2C client — the default every account starts on. */
+export type UserRole = 'user' | 'student' | 'teacher' | 'admin'
+
 export interface User {
   id: string
   email: string
   name: string | null
   picture_url: string | null
+  role: UserRole
+}
+
+/** A row in the admin user table — User plus the signup date, which only admins see. */
+export interface AdminUser extends User {
+  created_at: string
+}
+
+/** A class as its owning teacher sees it. */
+export interface TeacherClass {
+  id: string
+  name: string
+  invite_code: string
+  created_at: string
+  member_count: number
+}
+
+/** A class as a student who joined it sees it. */
+export interface StudentClass {
+  id: string
+  name: string
+  teacher_name: string | null
+  joined_at: string
+}
+
+/** A student in a teacher's roster. completed_count is bounded by joined_at. */
+export interface ClassRosterEntry {
+  id: string
+  name: string | null
+  email: string
+  joined_at: string
+  completed_count: number
+}
+
+/** A completed session in a history or roster-drilldown list. */
+export interface SessionSummary {
+  id: string
+  difficulty: ScenarioDifficulty
+  completed_at: string | null
+  overall_score: number
+  level_label: string
+}
+
+/** An assignment as its teacher sees it, with how many students have completed it. */
+export interface Assignment {
+  id: string
+  title: string
+  topic: string
+  difficulty: ScenarioDifficulty
+  due_at: string | null
+  created_at: string
+  completed_by: number
+}
+
+/** One student's progress on an assignment, in the teacher's completion view. */
+export interface AssignmentCompletion {
+  id: string
+  name: string | null
+  email: string
+  attempts: number
+  best_score: number | null
+}
+
+/** An assignment as an assigned student sees it, with their own progress. */
+export interface StudentAssignment {
+  id: string
+  title: string
+  topic: string
+  difficulty: ScenarioDifficulty
+  due_at: string | null
+  class_id: string
+  class_name: string
+  my_attempts: number
+  my_best_score: number | null
+}
+
+/** A student's own standing in a class — anonymized, only their own row. */
+export interface Leaderboard {
+  my_rank: number
+  total_students: number
+  my_best_score: number | null
 }
 
 export interface PatientProfile {

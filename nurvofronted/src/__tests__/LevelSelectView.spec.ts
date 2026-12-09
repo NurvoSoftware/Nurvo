@@ -182,7 +182,7 @@ describe('LevelSelectView', () => {
     await wrapper.find('button.primary-btn').trigger('click')
     await flushPromises()
 
-    expect(apiMocks.generateScenario).toHaveBeenCalledWith('medium')
+    expect(apiMocks.generateScenario).toHaveBeenCalledWith('medium', undefined)
     expect(document.body.textContent).not.toContain('點數')
     expect(routerMock.push).toHaveBeenCalledWith({ name: 'briefing' })
   })

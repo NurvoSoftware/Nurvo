@@ -3,6 +3,10 @@
 -- 使用方式：
 --   Step 1 → 在 pgAdmin 連到預設 postgres 資料庫執行
 --   Step 2 → 切換到 nurvo 資料庫後執行剩下所有 SQL
+--   Step 3 → 依序套用 nurvobackend/migrations/*.sql（見 sysdoc/RUNBOOK.md）
+--
+-- 這個檔案描述的是「migration 之前」的基準 schema；之後的每一次結構變更
+-- 都放在 nurvobackend/migrations/，不要再直接改這裡。
 -- ============================================================
 
 
@@ -28,10 +32,13 @@ CREATE TABLE IF NOT EXISTS users (
     name          VARCHAR(255),
     picture_url   VARCHAR(512),
     google_id     VARCHAR(255) UNIQUE,
+    -- Google 帳號沒有密碼，所以可為 NULL；auth.py 把 NULL 視為「拒絕登入」。
+    password_hash VARCHAR(255),
     credits       INT          NOT NULL DEFAULT 80,
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     last_login_at TIMESTAMPTZ
 );
+-- users.role 由 migrations/001_add_users_role.sql 加入。
 
 CREATE INDEX IF NOT EXISTS idx_users_email     ON users (email);
 CREATE INDEX IF NOT EXISTS idx_users_google_id ON users (google_id);
@@ -43,14 +50,18 @@ CREATE INDEX IF NOT EXISTS idx_users_google_id ON users (google_id);
 -- ────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS game_sessions (
     id                 UUID        PRIMARY KEY,
-    user_id            UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    -- 可為 NULL：舊架構留下的孤兒列還在，且 persist.py 對沒有 owner 的 session
+    -- 會寫入 NULL。新的 session 一律帶真實 user_id（在 /scenario/generate 綁定）。
+    user_id            UUID        REFERENCES users(id) ON DELETE CASCADE,
     difficulty         VARCHAR(10) NOT NULL CHECK (difficulty IN ('easy', 'medium', 'hard')),
     status             VARCHAR(20) NOT NULL DEFAULT 'briefing'
                            CHECK (status IN ('briefing','playing','recording','scoring','completed')),
     time_limit_seconds INT         NOT NULL DEFAULT 480,
     started_at         TIMESTAMPTZ,
     completed_at       TIMESTAMPTZ,
-    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- 整場對話存在這個 jsonb 欄位裡，不是獨立的資料表。
+    chat_messages      JSONB       NOT NULL DEFAULT '[]'::jsonb
 );
 
 CREATE INDEX IF NOT EXISTS idx_game_sessions_user     ON game_sessions (user_id);
@@ -88,7 +99,9 @@ CREATE TABLE IF NOT EXISTS scenarios (
     -- 情境設定
     communication_challenges  JSONB NOT NULL DEFAULT '[]',
     correct_answers           JSONB NOT NULL DEFAULT '{}',
-    background_image_url      TEXT,
+    -- 沒有 background_image_url：這個欄位曾經宣告過但資料庫裡不存在，persist.py
+    -- 也沒有寫入它。DALL·E 背景圖目前只存在記憶體（scenario_generator.py）。
+    -- 若日後要持久化，用新的 migration 加回來。
 
     created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -104,7 +117,8 @@ CREATE TABLE IF NOT EXISTS family_members (
     member_index         INT  NOT NULL CHECK (member_index IN (0, 1, 2)),
     name                 VARCHAR(100) NOT NULL,
     gender               VARCHAR(10)  NOT NULL,
-    relationship         VARCHAR(100) NOT NULL,
+    -- 欄位名是 relationship_role，不是 relationship：persist.py 是這樣寫的。
+    relationship_role    VARCHAR(100) NOT NULL,
     personality          TEXT NOT NULL,
     emotional_state      TEXT NOT NULL,
     interjection_triggers JSONB NOT NULL DEFAULT '[]',
@@ -113,40 +127,14 @@ CREATE TABLE IF NOT EXISTS family_members (
 );
 
 
--- ────────────────────────────────────────────
--- 5. chat_messages
---    整場對話紀錄（護理師 ↔ 病患 / 家屬）
--- ────────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS chat_messages (
-    id               VARCHAR(255) PRIMARY KEY,   -- app 端的 UUID 字串
-    session_id       UUID         NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
-    sender           VARCHAR(50)  NOT NULL,       -- nurse / patient / family_0~2
-    content          TEXT         NOT NULL,
-    elapsed_seconds  FLOAT        NOT NULL DEFAULT 0,
-    is_interjection  BOOLEAN      NOT NULL DEFAULT FALSE,
-    is_proactive     BOOLEAN      NOT NULL DEFAULT FALSE,
-    sent_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_chat_messages_session  ON chat_messages (session_id);
-CREATE INDEX IF NOT EXISTS idx_chat_messages_sender   ON chat_messages (session_id, sender);
+-- 註：這裡原本宣告了 chat_messages 與 patient_records 兩張資料表，但沒有任何
+-- 程式碼碰過它們，實際的資料庫裡也不存在，因此移除以免誤導。
+--   * 對話紀錄 → game_sessions.chat_messages（jsonb 欄位，見上）
+--   * 護理紀錄 → 目前只存在 session_store 的記憶體裡（record.py），未持久化
 
 
 -- ────────────────────────────────────────────
--- 6. patient_records
---    護理師在遊戲中填寫的護理紀錄
--- ────────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS patient_records (
-    id                     UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    session_id             UUID NOT NULL UNIQUE REFERENCES game_sessions(id) ON DELETE CASCADE,
-    content                TEXT NOT NULL,
-    submitted_at           TIMESTAMPTZ NOT NULL,
-    time_remaining_seconds INT  NOT NULL
-);
-
-
--- ────────────────────────────────────────────
--- 7. score_results
+-- 5. score_results
 --    AI 評分結果
 -- ────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS score_results (
@@ -173,3 +161,19 @@ CREATE TABLE IF NOT EXISTS score_results (
 
 CREATE INDEX IF NOT EXISTS idx_score_results_session ON score_results (session_id);
 CREATE INDEX IF NOT EXISTS idx_score_results_score   ON score_results (overall_score);
+
+
+-- ────────────────────────────────────────────
+-- 6. classes / class_members
+--    由 migrations/002_add_classes.sql 加入
+--    班級由一位教師擁有；學生用 invite_code 加入（可多班）。
+--    class_members.joined_at 是授權邊界：教師只看得到學生入班後的局。
+-- ────────────────────────────────────────────
+
+
+-- ────────────────────────────────────────────
+-- 7. assignments + game_sessions.assignment_id
+--    由 migrations/003_add_assignments.sql 加入
+--    教師指派主題作業給班級；學生做作業時 AI 依主題生成、且不扣點。
+--    game_sessions.assignment_id 標記某局屬於哪個作業（NULL = 自由練習）。
+-- ────────────────────────────────────────────

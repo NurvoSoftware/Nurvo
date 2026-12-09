@@ -98,14 +98,51 @@ seed account. Nothing to run by hand; `down -v` then `up` re-seeds.
 **Non-Docker path** (pointing `DATABASE_URL` at your own Postgres): create the schema and apply the
 migrations manually:
 
-```sql
--- Run in pgAdmin or psql against the 'nurvo' database
--- Import nurvo_example.sql to create the schema, then apply any pending migrations:
-ALTER TABLE public.users ADD COLUMN IF NOT EXISTS password_hash character varying(255);
-ALTER TABLE public.game_sessions ALTER COLUMN user_id DROP NOT NULL;
-ALTER TABLE public.game_sessions ADD COLUMN IF NOT EXISTS chat_messages jsonb DEFAULT '[]'::jsonb NOT NULL;
-ALTER TABLE public.score_results ADD COLUMN IF NOT EXISTS sbar_analysis jsonb;  -- infra/db-init/04
+Create the schema from `nurvo_schema.sql` (pgAdmin or psql, against the `nurvo` database),
+then apply every migration in order.
+
+## Migrations
+
+Numbered plain SQL in `nurvobackend/migrations/`, applied by hand. No Alembic: it exists to
+autogenerate diffs from ORM models and this project has no ORM. Every file is idempotent
+(`IF EXISTS` / `IF NOT EXISTS`), so re-running is harmless — that is the tracking mechanism
+until there are enough of them to justify a `schema_migrations` table.
+
+```bash
+cd nurvobackend
+set -a; . ./.env; set +a
+PG_URL="${DATABASE_URL/postgresql+asyncpg:\/\//postgresql://}"
+
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/001_add_users_role.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/002_add_classes.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/003_add_assignments.sql
 ```
+
+> **Apply migrations before deploying the backend that reads them.** Ship `001` after the
+> code and every authenticated request 500s on `UndefinedColumnError` — which `/auth/me`
+> turns into a silent logout for every user on the platform. The reverse order is safe:
+> queries all use explicit column lists, so a new column is invisible to a running backend.
+
+Migrations are **not** auto-applied on startup. `main.py`'s lifespan catches DB errors and
+degrades to running without persistence, so a failed DDL would vanish exactly the way the
+`persist.py` bug did.
+
+> Nothing enforces that a migration was run. This section used to carry three loose `ALTER`
+> statements; two of them had reached the database and one (`users.password_hash`) had not,
+> which is why `POST /auth/login` was 500ing. `001` folds that fix in.
+
+### Make the first admin
+
+Roles are assigned at `/admin`, which only an admin can reach — so the first one is made by
+hand. This is deliberately not in a migration: migrations are environment-independent and
+committed to git; a personal email address is neither.
+
+```sql
+UPDATE public.users SET role = 'admin' WHERE email = 'you@example.com';
+```
+
+Then reload the app — `authStore` re-fetches `/api/auth/me` on every load, so the new role
+takes effect immediately with no logout and no token refresh.
 
 **Production:** run `infra/db-init/04-sbar-analysis.sql` once before deploying the SBAR release —
 `persist.py` writes `sbar_analysis`, and without the column every completed-session write fails
@@ -115,9 +152,24 @@ ALTER TABLE public.score_results ADD COLUMN IF NOT EXISTS sbar_analysis jsonb;  
 
 ### Run tests
 ```bash
-cd nurvobackend && pytest          # backend unit tests (gender/voice/websocket)
+# Backend — plain unittest; pytest is not a dependency. tests/ has no __init__.py,
+# so `unittest discover` cannot import it; run the files directly.
+cd nurvobackend
+for f in tests/test_*.py; do PYTHONPATH=. python "$f"; done
+
+# Integration tests hit a real database and skip themselves if none is reachable.
+# They create throwaway rows and delete them; safe against the local dev DB.
+for f in tests/integration/test_*.py; do PYTHONPATH=. python "$f"; done
+
 cd nurvofronted && npm run test:unit   # frontend Vitest
 ```
+
+> Known failure: `src/__tests__/LevelSelectView.spec.ts` collects **0 tests** and errors on
+> Windows with `Received 'file:///Nurvo_logo.png'`. Components referencing that public asset
+> (`NavBar`, `LoginView`, `AuthCallbackView`) cannot be transformed under vitest, because
+> `fileURLToPath('file:///Nurvo_logo.png')` has no drive letter and throws. The file has
+> therefore never run. `routerRoleGuard.spec.ts` works around it by stubbing the two
+> components it pulls in; a real fix belongs in the vitest/vite asset config.
 
 ### Run linter / type-check
 ```bash

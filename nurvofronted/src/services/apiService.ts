@@ -1,10 +1,21 @@
 import type {
+  AdminUser,
+  Assignment,
+  AssignmentCompletion,
+  ChatMessage,
+  ClassRosterEntry,
   HistoryDetail,
   HistoryItem,
   LatestRecord,
+  Leaderboard,
   ScenarioDifficulty,
   ScenarioGenerateResponse,
   ScoreResult,
+  SessionSummary,
+  StudentAssignment,
+  StudentClass,
+  TeacherClass,
+  UserRole,
 } from '@/types/game'
 
 const API_BASE = '/api'
@@ -225,13 +236,14 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export async function generateScenario(
   difficulty: ScenarioDifficulty = 'medium',
+  assignmentId?: string | null,
 ): Promise<ScenarioGenerateResponse> {
   if (USE_MOCK_API) {
     return createMockScenarioResponse(difficulty)
   }
   return request<ScenarioGenerateResponse>('/scenario/generate', {
     method: 'POST',
-    body: JSON.stringify({ difficulty }),
+    body: JSON.stringify({ difficulty, assignment_id: assignmentId ?? null }),
   })
 }
 
@@ -311,4 +323,95 @@ export async function fetchHistory(): Promise<HistoryItem[]> {
 
 export async function fetchHistoryDetail(sessionId: string): Promise<HistoryDetail> {
   return request<HistoryDetail>(`/history/${encodeURIComponent(sessionId)}`)
+}
+
+// --- Admin (role assignment) ---
+
+export async function listUsers(): Promise<AdminUser[]> {
+  return request<AdminUser[]>('/admin/users')
+}
+
+export async function updateUserRole(userId: string, role: UserRole): Promise<AdminUser> {
+  return request<AdminUser>(`/admin/users/${userId}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  })
+}
+
+// --- Classes (teacher) ---
+
+export async function createClass(name: string): Promise<TeacherClass> {
+  return request<TeacherClass>('/classes/', { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export async function listClasses(): Promise<TeacherClass[]> {
+  return request<TeacherClass[]>('/classes/')
+}
+
+export async function resetInvite(classId: string): Promise<TeacherClass> {
+  return request<TeacherClass>(`/classes/${classId}/reset-invite`, { method: 'POST' })
+}
+
+export async function classRoster(classId: string): Promise<ClassRosterEntry[]> {
+  return request<ClassRosterEntry[]>(`/classes/${classId}/students`)
+}
+
+export async function studentSessions(
+  classId: string,
+  studentId: string,
+): Promise<SessionSummary[]> {
+  return request<SessionSummary[]>(`/classes/${classId}/students/${studentId}/sessions`)
+}
+
+export async function createAssignment(
+  classId: string,
+  data: { title: string; topic: string; difficulty: ScenarioDifficulty; due_at?: string | null },
+): Promise<Assignment> {
+  return request<Assignment>(`/classes/${classId}/assignments`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function listAssignments(classId: string): Promise<Assignment[]> {
+  return request<Assignment[]>(`/classes/${classId}/assignments`)
+}
+
+export async function assignmentCompletion(
+  classId: string,
+  assignmentId: string,
+): Promise<AssignmentCompletion[]> {
+  return request<AssignmentCompletion[]>(
+    `/classes/${classId}/assignments/${assignmentId}/completion`,
+  )
+}
+
+// --- Classes (student) ---
+
+export async function joinClass(inviteCode: string): Promise<{ id: string; name: string }> {
+  return request('/classes/join', { method: 'POST', body: JSON.stringify({ invite_code: inviteCode }) })
+}
+
+export async function myClasses(): Promise<StudentClass[]> {
+  return request<StudentClass[]>('/classes/mine')
+}
+
+export async function myAssignments(): Promise<StudentAssignment[]> {
+  return request<StudentAssignment[]>('/assignments/mine')
+}
+
+export async function classLeaderboard(classId: string): Promise<Leaderboard> {
+  return request<Leaderboard>(`/classes/${classId}/leaderboard`)
+}
+
+// --- Sessions (own history + transcript) ---
+
+export async function mySessions(): Promise<SessionSummary[]> {
+  return request<SessionSummary[]>('/sessions/mine')
+}
+
+export async function sessionTranscript(
+  sessionId: string,
+): Promise<{ session_id: string; chat_messages: ChatMessage[] }> {
+  return request(`/sessions/${sessionId}/transcript`)
 }

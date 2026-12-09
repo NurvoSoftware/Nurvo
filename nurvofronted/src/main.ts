@@ -51,6 +51,9 @@ app.use(PrimeVue, {
   },
 })
 
-// Restore login state from localStorage before first render
+// Restore login state from localStorage before first render.
+// Load-bearing for the router's role guard: mounting before init() resolves would
+// leave authStore.user null on the first navigation, bouncing admins to home on
+// every hard refresh. Do not "optimize" this into a fire-and-forget call.
 const authStore = useAuthStore()
 authStore.init().then(() => app.mount('#app'))
