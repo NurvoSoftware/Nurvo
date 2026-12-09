@@ -25,6 +25,7 @@ services:
       - ../nurvobackend/migrations/001_add_users_role.sql:/docker-entrypoint-initdb.d/10-001_add_users_role.sql:ro
       - ../nurvobackend/migrations/002_add_classes.sql:/docker-entrypoint-initdb.d/10-002_add_classes.sql:ro
       - ../nurvobackend/migrations/003_add_assignments.sql:/docker-entrypoint-initdb.d/10-003_add_assignments.sql:ro
+      - ../nurvobackend/migrations/004_isbar_jse.sql:/docker-entrypoint-initdb.d/10-004_isbar_jse.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nurvo -d nurvo"]
       interval: 5s

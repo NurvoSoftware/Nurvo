@@ -36,7 +36,11 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
             for m in session.conversation_history
         ]
 
-        ds = score.dimension_scores
+        ds = score.dimension_scores  # None for ISBAR/JSE-scored sessions
+        record = (sd.get("patient_record") or {}).get("content")
+
+        def _dump(model):
+            return model.model_dump() if model else None
 
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -46,12 +50,13 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
                     """
                     INSERT INTO public.game_sessions
                         (id, user_id, assignment_id, difficulty, status, time_limit_seconds,
-                         started_at, completed_at, created_at, chat_messages)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                         started_at, completed_at, created_at, chat_messages, patient_record)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
                     ON CONFLICT (id) DO UPDATE SET
-                        status        = EXCLUDED.status,
-                        completed_at  = EXCLUDED.completed_at,
-                        chat_messages = EXCLUDED.chat_messages
+                        status         = EXCLUDED.status,
+                        completed_at   = EXCLUDED.completed_at,
+                        chat_messages  = EXCLUDED.chat_messages,
+                        patient_record = EXCLUDED.patient_record
                     """,
                     uuid.UUID(session.session_id),
                     uuid.UUID(session.user_id) if session.user_id else None,
@@ -63,6 +68,7 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
                     now,
                     session.start_time or now,
                     chat_messages,  # list[dict] — jsonb codec handles serialization
+                    record,
                 )
 
                 # 2. scenarios
@@ -74,9 +80,9 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
                          patient_allergies, pain_location, pain_severity, pain_type,
                          pain_duration, pain_onset, pain_aggravating_factors,
                          pain_relieving_factors, pain_associated_symptoms,
-                         communication_challenges, correct_answers, created_at)
+                         communication_challenges, correct_answers, created_at, clinical_context)
                     VALUES
-                        ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+                        ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
                     ON CONFLICT (session_id) DO NOTHING
                     """,
                     scenario_uuid,
@@ -99,6 +105,7 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
                     sd.get("communication_challenges", []),
                     sd.get("correct_answers", {}),
                     now,
+                    sd.get("clinical_context"),
                 )
 
                 # 3. family_members
@@ -130,24 +137,27 @@ async def save_completed_session(session: GameSession, score: ScoreResult) -> No
                          score_empathy, score_guided_questioning, score_family_calming,
                          score_info_gathering, score_response_fluency,
                          strengths, improvements, key_moments, evaluated_at,
-                         sbar_analysis)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+                         sbar_analysis, isbar_evaluation, jse_evaluation, coaching_summary)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
                     ON CONFLICT (session_id) DO NOTHING
                     """,
                     uuid.uuid4(),
                     uuid.UUID(session.session_id),
                     score.overall_score,
                     score.level_label,
-                    ds.empathy,
-                    ds.guided_questioning,
-                    ds.family_calming,
-                    ds.info_gathering,
-                    ds.response_fluency,
+                    ds.empathy if ds else None,
+                    ds.guided_questioning if ds else None,
+                    ds.family_calming if ds else None,
+                    ds.info_gathering if ds else None,
+                    ds.response_fluency if ds else None,
                     score.strengths,
                     score.improvements,
                     [k.model_dump() for k in score.key_moments],
                     now,
-                    score.sbar_analysis.model_dump() if score.sbar_analysis else None,
+                    _dump(score.sbar_analysis),
+                    _dump(score.isbar_evaluation),
+                    _dump(score.jse_evaluation),
+                    _dump(score.coaching_summary),
                 )
 
         log.info("Session %s persisted to DB (%d messages)", session.session_id, len(chat_messages))
