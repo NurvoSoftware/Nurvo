@@ -23,14 +23,6 @@ function abandonGame(): void {
   gameStore.reset()
 }
 
-const ISBAR_GUIDE = [
-  { letter: 'I', text: '身分確認：你的姓名／單位，病患姓名、床號、年齡性別' },
-  { letter: 'S', text: '現況：發生了什麼、何時開始' },
-  { letter: 'B', text: '背景：診斷、病史、用藥、過敏史' },
-  { letter: 'A', text: '評估：生命徵象與你的臨床判斷' },
-  { letter: 'R', text: '建議：需醫師處理的事項與後續追蹤' },
-]
-
 const content = ref<string>('')
 const submitting = ref<boolean>(false)
 const errorMsg = ref<string>('')
@@ -113,14 +105,7 @@ onMounted(() => {
             <span class="record-textarea-card__label">&#x1F4DD; 評估摘要</span>
           </div>
           <!-- Outside the textbox so it stays visible while the student writes -->
-          <div class="record-guide">
-            <p class="record-guide__title">請依 ISBAR 順序撰寫交班紀錄</p>
-            <ul>
-              <li v-for="item in ISBAR_GUIDE" :key="item.letter">
-                <span class="record-guide__letter">{{ item.letter }}</span>{{ item.text }}
-              </li>
-            </ul>
-          </div>
+          <p class="record-guide">💡 記得依 ISBAR 結構撰寫交班紀錄</p>
           <textarea v-model="content" class="record-textarea" placeholder="在此輸入交班紀錄"></textarea>
           <div class="record-textarea-card__footer">
             <span class="record-textarea-card__hint">請輸入內容</span>
@@ -335,7 +320,8 @@ onMounted(() => {
 }
 
 .record-guide {
-  padding: 10px 16px;
+  margin: 0;
+  padding: 8px 16px;
   background: var(--nurvo-surface);
   border-bottom: 1px solid var(--nurvo-border-light);
   font-size: 13px;
@@ -343,25 +329,8 @@ onMounted(() => {
   color: var(--nurvo-text-secondary);
 }
 
-.record-guide__title {
-  margin: 0 0 2px;
-  font-weight: 600;
-  color: var(--nurvo-text-primary);
-}
 
-.record-guide ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-.record-guide__letter {
-  display: inline-block;
-  width: 18px;
-  margin-right: 6px;
-  font-weight: 800;
-  color: var(--nurvo-primary);
-}
 
 .record-textarea {
   display: block;

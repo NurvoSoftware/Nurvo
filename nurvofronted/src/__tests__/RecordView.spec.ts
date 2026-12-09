@@ -15,16 +15,17 @@ vi.mock('@/components/shared/NavBar.vue', () => ({ default: { template: '<nav />
 describe('RecordView', () => {
   beforeEach(() => setActivePinia(createPinia()))
 
-  it('shows the ISBAR guide above the textbox, not inside it, so it stays visible while typing', async () => {
+  it('reminds the student to use ISBAR above the textbox, without spelling out each section', async () => {
     const wrapper = mount(RecordView, { global: { stubs: { BackButton: true } } })
 
-    const guide = wrapper.findAll('.record-guide li')
-    expect(guide.map((li) => li.find('.record-guide__letter').text())).toEqual(['I', 'S', 'B', 'A', 'R'])
-    expect(guide[0]!.text()).toContain('床號')
+    const hint = wrapper.find('.record-guide')
+    expect(hint.text()).toContain('ISBAR')
+    expect(hint.findAll('li')).toHaveLength(0)
+    expect(hint.text()).not.toContain('床號')
 
     const textarea = wrapper.find('textarea')
     expect(textarea.attributes('placeholder')).not.toMatch(/ISBAR|床號/)
     await textarea.setValue('7B 12-2 床王小明')
-    expect(wrapper.findAll('.record-guide li')).toHaveLength(5)
+    expect(wrapper.find('.record-guide').exists()).toBe(true)
   })
 })
