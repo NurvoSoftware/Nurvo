@@ -62,15 +62,6 @@ const steps = [
   { num: '03', title: '獲得即時回饋', desc: '對話結束後立即依 ISBAR 交班與 Jefferson 同理心量表評分，附具體改善建議。' },
 ]
 
-// Theory text is the researcher's own wording (expert-validity study); keep it verbatim.
-const isbarTips = [
-  { letter: 'I', name: 'Introduction 介紹與身分確認', text: '說明自己的姓名、職稱、單位，並明確核對病患的姓名與床號' },
-  { letter: 'S', name: 'Situation 狀況', text: '明確指出目前發生的核心問題與病人當前狀況。' },
-  { letter: 'B', name: 'Background 背景', text: '補充相關病史、入住原因或近期治療背景。' },
-  { letter: 'A', name: 'Assessment 評估', text: '給出你的專業護理評估與生命徵象數據。' },
-  { letter: 'R', name: 'Recommendation 建議', text: '提出具體的護理處置建議或後續追蹤需求。' },
-]
-
 // What the scorer actually grades against — a summary of the researcher's rubric.
 const isbarCriteria = [
   { letter: 'I', text: '身分確認：交班者與病患身分、床號是否完整正確' },
@@ -151,32 +142,14 @@ function startGame() {
           </p>
         </div>
 
-        <div class="theory-grid">
-          <div class="theory-card">
-            <h3 class="theory-card-title">🎯 本關卡核心目標</h3>
-            <p>
-              在本關卡中，你將面對由 AI 模擬的真實病人與家屬情境。你需要評估當下情境、適時安撫情緒、採集關鍵病情資訊，並在對話後運用
-              ISBAR 結構化原則完成病歷紀錄與溝通彙報。
-            </p>
-          </div>
-          <div class="theory-card">
-            <h3 class="theory-card-title">💡 臨床溝通與 ISBAR 實戰心法</h3>
-            <p><strong>同理與傾聽：</strong>先處理情緒，再處理事情。適度展現同理心與回應，能迅速降低家屬與病人的焦慮。</p>
-            <p><strong>精準引導採集：</strong>透過開放式與引導式提問，在有限時間內釐清主訴與關鍵風險。</p>
-            <p><strong>ISBAR 結構化思考：</strong></p>
-            <ul class="isbar-tips">
-              <li v-for="tip in isbarTips" :key="tip.letter" class="isbar-tip">
-                <span class="tip-letter">{{ tip.letter }}</span>
-                <span><strong>{{ tip.name }}</strong>：{{ tip.text }}</span>
-              </li>
-            </ul>
-          </div>
+        <div class="theory-card theory-goal">
+          <h3 class="theory-card-title">🎯 本關卡核心目標</h3>
+          <p>
+            在本關卡中，你將面對由 AI 模擬的真實病人與家屬情境。你需要評估當下情境、適時安撫情緒、採集關鍵病情資訊，並在對話後運用
+            ISBAR 結構化原則完成病歷紀錄與溝通彙報。
+          </p>
         </div>
 
-        <h3 class="criteria-heading">評分依據</h3>
-        <p class="criteria-intro">
-          AI 依兩套理論分開評分，兩個分數各自呈現、不合併：交班紀錄看 ISBAR，對話過程看 Jefferson 同理心量表。
-        </p>
         <div class="theory-grid">
           <div class="theory-card criteria-card">
             <h4 class="criteria-title">📋 ISBAR 結構化交班 <span>五構面各 20 分，共 100 分</span></h4>
@@ -597,6 +570,10 @@ function startGame() {
   line-height: 1.8;
 }
 
+.theory-goal {
+  margin-bottom: 24px;
+}
+
 .theory-card p {
   margin: 0 0 8px;
 }
@@ -608,14 +585,12 @@ function startGame() {
   color: var(--nurvo-text-primary);
 }
 
-.isbar-tips,
 .criteria-list {
   margin: 4px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.isbar-tips li,
 .criteria-list li {
   display: flex;
   gap: 10px;
@@ -634,23 +609,6 @@ function startGame() {
   color: #ffffff;
   font-size: 13px;
   font-weight: 800;
-}
-
-.criteria-heading {
-  margin: 56px 0 8px;
-  text-align: center;
-  font-size: 26px;
-  font-weight: 800;
-  color: var(--nurvo-text-primary);
-}
-
-.criteria-intro {
-  margin: 0 auto 28px;
-  max-width: 640px;
-  text-align: center;
-  font-size: 15px;
-  line-height: 1.7;
-  color: #64748b;
 }
 
 .criteria-title {
