@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { DIMENSION_LABELS, SBAR_RATING_LABEL, SBAR_SECTIONS } from '@/types/game'
+import { DIMENSION_LABELS, ISBAR_SECTIONS, SBAR_RATING_LABEL, SBAR_SECTIONS } from '@/types/game'
 import type { DimensionScores, LatestRecord } from '@/types/game'
 
 const props = defineProps<{
@@ -17,13 +17,23 @@ const completedDate = computed(() =>
   new Date(props.record.completed_at).toLocaleDateString('zh-TW', { month: 'long', day: 'numeric' }),
 )
 
+// ISBAR-scored sessions: weakest ISBAR section (of 20). Legacy: weakest dimension (of 100).
 const weakest = computed(() => {
-  const entries = Object.entries(props.record.dimension_scores) as [keyof DimensionScores, number][]
+  const isbar = props.record.isbar_evaluation
+  if (isbar) {
+    const sec = ISBAR_SECTIONS.reduce((min, cur) => (isbar[cur.key].score < isbar[min.key].score ? cur : min))
+    return { label: `${sec.key} ${sec.label}`, score: isbar[sec.key].score, max: 20 }
+  }
+  const entries = Object.entries(props.record.dimension_scores ?? {}) as [keyof DimensionScores, number][]
+  if (!entries.length) return null
   const [key, score] = entries.reduce((min, cur) => (cur[1] < min[1] ? cur : min))
-  return { label: DIMENSION_LABELS[key], score }
+  return { label: DIMENSION_LABELS[key], score, max: 100 }
 })
 
-const topImprovements = computed(() => props.record.improvements.slice(0, 3))
+const topImprovements = computed(() => {
+  const advice = props.record.coaching_summary?.actionable_improvements
+  return advice ? [advice] : props.record.improvements.slice(0, 3)
+})
 
 const sbarGaps = computed(() => {
   const sbar = props.record.sbar_analysis
@@ -39,7 +49,7 @@ const sbarGaps = computed(() => {
   <router-link
     class="last-record"
     :to="{ name: 'history-detail', params: { sessionId: record.session_id } }"
-    :aria-label="`查看上次練習完整報告（${record.overall_score} 分，最需要加強：${weakest.label}）`"
+    :aria-label="`查看上次練習完整報告（${record.overall_score} 分${weakest ? `，最需要加強：${weakest.label}` : ''}）`"
   >
     <header class="last-record-head">
       <div>
@@ -48,14 +58,16 @@ const sbarGaps = computed(() => {
           {{ completedDate }} · {{ DIFFICULTY_LABEL[record.difficulty] }}難度 · {{ record.level_label }}
         </p>
       </div>
-      <p class="last-record-score">{{ record.overall_score }}<span>/100</span></p>
+      <p class="last-record-score">
+        <small v-if="record.isbar_evaluation">ISBAR </small>{{ record.overall_score }}<span>/100</span>
+      </p>
     </header>
 
     <div class="last-record-body">
-      <div class="last-record-weakest">
+      <div v-if="weakest" class="last-record-weakest">
         <p class="block-label">最需要加強</p>
         <p class="weakest-name">{{ weakest.label }}</p>
-        <p class="weakest-score">{{ weakest.score }} 分</p>
+        <p class="weakest-score">{{ weakest.score }} / {{ weakest.max }} 分</p>
       </div>
 
       <div class="last-record-detail">
@@ -131,6 +143,12 @@ const sbarGaps = computed(() => {
   font-weight: 800;
   color: #b45309;
   line-height: 1;
+}
+
+.last-record-score small {
+  font-size: 13px;
+  font-weight: 700;
+  color: #a8a29e;
 }
 
 .last-record-score span {

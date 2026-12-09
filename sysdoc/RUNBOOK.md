@@ -116,7 +116,12 @@ PG_URL="${DATABASE_URL/postgresql+asyncpg:\/\//postgresql://}"
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/001_add_users_role.sql
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/002_add_classes.sql
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/003_add_assignments.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/004_isbar_jse.sql
 ```
+
+> `004` (ISBAR/JSE scoring) assumes `infra/db-init/04-sbar-analysis.sql` has run — the score
+> INSERT still lists `sbar_analysis`. A database missing it fails every persist (logged, but
+> the session is lost), so apply that first if `score_results.sbar_analysis` is absent.
 
 > **Apply migrations before deploying the backend that reads them.** Ship `001` after the
 > code and every authenticated request 500s on `UndefinedColumnError` — which `/auth/me`

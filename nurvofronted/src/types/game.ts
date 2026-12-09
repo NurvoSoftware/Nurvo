@@ -230,16 +230,70 @@ export interface SbarAnalysis {
   recommendation: SbarItem
 }
 
+export interface IsbarItem {
+  score: number // 0-20
+  evidence_quotes: string[]
+  missing_elements: string[]
+  feedback: string
+}
+
+export type IsbarKey = 'I' | 'S' | 'B' | 'A' | 'R'
+
+/** ISBAR review of the nurse's record; total_score is computed by the server. */
+export type IsbarEvaluation = Record<IsbarKey, IsbarItem> & {
+  hallucination_flags: string[]
+  total_score: number // 0-100
+}
+
+export interface JseItem {
+  score: number // 1-5
+  positive_quotes: string[]
+  negative_quotes: string[]
+  feedback: string
+}
+
+export type JseKey = 'perspective_taking' | 'compassionate_care' | 'standing_in_shoes'
+
+/** Jefferson empathy (three core factors) judged from the dialogue. */
+export type JseEvaluation = Record<JseKey, JseItem> & { total_score: number } // 3-15
+
+export interface CoachingSummary {
+  strengths: string
+  actionable_improvements: string
+}
+
+/**
+ * New sessions carry isbar/jse/coaching (overall_score = ISBAR total); sessions scored
+ * before the ISBAR change carry dimension_scores instead. Views pick the layout by
+ * which is present.
+ */
 export interface ScoreResult {
   session_id: string
   overall_score: number
   level_label: string
-  dimension_scores: DimensionScores
+  dimension_scores: DimensionScores | null
   strengths: string[]
   improvements: string[]
   key_moments: KeyMoment[]
   sbar_analysis?: SbarAnalysis | null
+  isbar_evaluation?: IsbarEvaluation | null
+  jse_evaluation?: JseEvaluation | null
+  coaching_summary?: CoachingSummary | null
 }
+
+export const ISBAR_SECTIONS: { key: IsbarKey; label: string }[] = [
+  { key: 'I', label: '身分確認' },
+  { key: 'S', label: '現況' },
+  { key: 'B', label: '背景' },
+  { key: 'A', label: '評估' },
+  { key: 'R', label: '建議' },
+]
+
+export const JSE_FACETS: { key: JseKey; label: string }[] = [
+  { key: 'perspective_taking', label: '觀點取替' },
+  { key: 'compassionate_care', label: '慈悲關懷' },
+  { key: 'standing_in_shoes', label: '設身處地' },
+]
 
 export const DIMENSION_LABELS: Record<keyof DimensionScores, string> = {
   empathy: '同理心',
@@ -247,6 +301,15 @@ export const DIMENSION_LABELS: Record<keyof DimensionScores, string> = {
   family_calming: '家屬安撫',
   info_gathering: '資訊採集',
   response_fluency: '回應流暢度',
+}
+
+/** Legacy five-dimension scores as radar axes (0-100). */
+export function dimensionAxes(scores: DimensionScores): { label: string; value: number; max: number }[] {
+  return (Object.keys(DIMENSION_LABELS) as (keyof DimensionScores)[]).map((key) => ({
+    label: DIMENSION_LABELS[key],
+    value: scores[key],
+    max: 100,
+  }))
 }
 
 export const SBAR_SECTIONS: { key: keyof SbarAnalysis; letter: string; label: string }[] = [
@@ -269,9 +332,12 @@ export interface LatestRecord {
   completed_at: string
   overall_score: number
   level_label: string
-  dimension_scores: DimensionScores
+  dimension_scores: DimensionScores | null
   improvements: string[]
   sbar_analysis: SbarAnalysis | null
+  isbar_evaluation?: IsbarEvaluation | null
+  jse_evaluation?: JseEvaluation | null
+  coaching_summary?: CoachingSummary | null
 }
 
 /** One completed session in `GET /api/history` (newest first). */
@@ -283,6 +349,7 @@ export interface HistoryItem {
   patient_diagnosis: string
   overall_score: number
   level_label: string
+  jse_total?: number | null // null for sessions scored before the ISBAR change
 }
 
 /** `GET /api/history/{session_id}` — a past report with its full scorecard. */

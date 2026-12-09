@@ -2,28 +2,28 @@
 - [x] 0.1 Merge `feat/role-system-phase1` (credits stay off); all tests green.
 
 ## 1. Clinical context in scenarios
-- [ ] 1.1 Test + model: `ClinicalContext` (ward, bed, hospital_day, scenario_title, event, event_time, vitals, findings) with range validation; required on `Scenario`.
-- [ ] 1.2 Scenario generation prompt asks for it, consistent with diagnosis and difficulty.
-- [ ] 1.3 Patient/family prompts receive the event; router passes it.
-- [ ] 1.4 PatientCard shows ward/bed, event and vitals (briefing + scene).
+- [x] 1.1 Test + model: `ClinicalContext` (ward, bed, hospital_day, scenario_title, event, event_time, vitals, findings) with range validation; required on `Scenario`.
+- [x] 1.2 Scenario generation prompt asks for it, consistent with diagnosis and difficulty.
+- [x] 1.3 Patient/family prompts receive the event; router passes it.
+- [x] 1.4 PatientCard shows ward/bed, event and vitals (briefing + scene).
 
 ## 2. Record
-- [ ] 2.1 RecordView placeholder asks for ISBAR order (layout unchanged).
+- [x] 2.1 RecordView placeholder asks for ISBAR order (layout unchanged).
 
 ## 3. Scoring
-- [ ] 3.1 Tests: parse valid ISBAR/JSE JSON, recompute totals, reject out-of-range, hallucination flags kept.
-- [ ] 3.2 `prompts/scoring.py` = researcher's system prompt + 3-block user message.
-- [ ] 3.3 `scoring_engine.py`: temperature 0.15, `response_format=json_object`, new `ScoreResult` fields.
+- [x] 3.1 Tests: parse valid ISBAR/JSE JSON, recompute totals, reject out-of-range, hallucination flags kept.
+- [x] 3.2 `prompts/scoring.py` = researcher's system prompt + 3-block user message.
+- [x] 3.3 `scoring_engine.py`: temperature 0.15, `response_format=json_object`, new `ScoreResult` fields.
 
 ## 4. Persistence
-- [ ] 4.1 Migration `004_isbar_jse.sql` (+ dev compose mount).
-- [ ] 4.2 `persist.py` writes record text, clinical context, ISBAR/JSE/coaching; `/score/evaluate` awaits it.
-- [ ] 4.3 History/latest endpoints return new and legacy shapes.
+- [x] 4.1 Migration `004_isbar_jse.sql` (+ dev compose mount).
+- [x] 4.2 `persist.py` writes record text, clinical context, ISBAR/JSE/coaching; `/score/evaluate` awaits it.
+- [x] 4.3 History/latest endpoints return new and legacy shapes.
 
 ## 5. Report UI
-- [ ] 5.1 RadarChart takes axes; IsbarCard; JSE card.
-- [ ] 5.2 Dashboard + HistoryDetail: new vs legacy layout; History list + LastRecordCard.
-- [ ] 5.3 Cookbook steps 4–5 text.
+- [x] 5.1 RadarChart takes axes; IsbarCard; JSE card.
+- [x] 5.2 Dashboard + HistoryDetail: new vs legacy layout; History list + LastRecordCard.
+- [x] 5.3 Cookbook steps 4–5 text.
 
 ## 6. Expert handbook export
 - [ ] 6.1 Tests: authorisation (teacher own class post-join, admin any, others 404); document contents; hide-AI option.

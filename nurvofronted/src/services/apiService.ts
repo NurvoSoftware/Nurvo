@@ -128,33 +128,39 @@ function createMockScenarioResponse(difficulty: ScenarioDifficulty = 'medium'): 
 }
 
 function createMockScoreResult(sessionId: string): ScoreResult {
+  const item = (score: number, feedback: string, quote: string, missing: string[] = []) => ({
+    score,
+    evidence_quotes: [quote],
+    missing_elements: missing,
+    feedback,
+  })
   return {
     session_id: sessionId,
-    overall_score: 82,
+    overall_score: 78,
     level_label: '良好',
-    dimension_scores: {
-      empathy: 84,
-      guided_questioning: 80,
-      family_calming: 78,
-      info_gathering: 85,
-      response_fluency: 81,
+    dimension_scores: null,
+    strengths: [],
+    improvements: [],
+    key_moments: [],
+    isbar_evaluation: {
+      I: item(18, '身分與床號完整。', '7B 12-2 床王先生'),
+      S: item(16, '有描述事件，但未寫發生時間。', '翻身後傷口刺痛加劇', ['事件發生時間']),
+      B: item(14, '缺少過敏史。', '腹部手術後第 1 天', ['過敏史']),
+      A: item(16, '生命徵象正確，評估判斷可再具體。', 'HR 98、BP 142/86'),
+      R: item(14, '建議方向正確，但未說明追蹤時間。', '建議通知醫師評估止痛藥', ['追蹤時間']),
+      hallucination_flags: [],
+      total_score: 78,
     },
-    strengths: ['能先同理病患不適', '有主動釐清疼痛位置與程度', '語句清楚、節奏穩定'],
-    improvements: ['可更早安撫家屬情緒', '可補問疼痛持續時間與緩解因子'],
-    key_moments: [
-      {
-        elapsed_seconds: 34,
-        message_id: 'mock-msg-1',
-        quality: 'good',
-        description: '第一時間先同理病患情緒，建立信任。',
-      },
-      {
-        elapsed_seconds: 96,
-        message_id: 'mock-msg-2',
-        quality: 'needs_improvement',
-        description: '家屬焦慮升高時，可先短句安撫再繼續提問。',
-      },
-    ],
+    jse_evaluation: {
+      perspective_taking: { score: 4, positive_quotes: ['您是不是很擔心傷口？'], negative_quotes: [], feedback: '能主動確認病患感受。' },
+      compassionate_care: { score: 3, positive_quotes: ['我幫您調整姿勢'], negative_quotes: [], feedback: '關懷到位但較少回應家屬情緒。' },
+      standing_in_shoes: { score: 3, positive_quotes: [], negative_quotes: ['先等一下'], feedback: '可多從病患角度說明下一步。' },
+      total_score: 10,
+    },
+    coaching_summary: {
+      strengths: '能先同理病患不適，並正確記錄生命徵象。',
+      actionable_improvements: '交班時補上過敏史與事件發生時間。',
+    },
   }
 }
 

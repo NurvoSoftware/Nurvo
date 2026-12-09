@@ -8,6 +8,27 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-12-09 — Scoring replaced by the researcher's ISBAR + Jefferson empathy rubric
+
+**Context:** A nursing researcher is validating the AI scorer against clinical experts
+(the 1208 expert-validity handbook). That needs her exact rubric, reproducible scores, and the
+student's record text kept after the game — none of which the five-dimension scorer gave.
+
+**Decision:** The scoring system prompt is her text verbatim (`prompts/scoring.py`); the user
+message is three labelled blocks (scenario facts incl. bed/vitals, full dialogue, record). Two
+tracks are stored separately as JSONB (`isbar_evaluation`, `jse_evaluation`, `coaching_summary`)
+and never blended; `overall_score` is the ISBAR total so leaderboards and assignment progress
+are untouched. temperature 0.15 + JSON mode; Pydantic range-checks every item and **recomputes
+the totals** — an out-of-range or missing track is a 502, not a clamped score, because a
+silently "fixed" number would be a fabricated data point in the study. Scenarios gained a
+`clinical_context` (bed, event, vitals) because the rubric's I and A items check against it.
+Persist is now awaited so the row exists when history or the export reads it. Legacy rows keep
+`score_*` / `sbar_analysis` and their old report layout.
+
+**Alternative considered:** Keeping both scorers behind a flag — rejected: two report layouts
+and two prompts to maintain indefinitely, and the paying school uses the same deployment either
+way (they must be told before this ships).
+
 ## 2026-10-31 — Per-game credits switched off; kept on branch `feat/credits`
 
 **Context:** The credits mechanism (80 on sign-up, 30 per generated scenario, 402 when short) is

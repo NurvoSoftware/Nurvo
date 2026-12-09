@@ -3,12 +3,14 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import NavBar from '@/components/shared/NavBar.vue'
 import BackButton from '@/components/shared/BackButton.vue'
+import IsbarJseReport from '@/components/dashboard/IsbarJseReport.vue'
 import RadarChart from '@/components/dashboard/RadarChart.vue'
 import ScoreChart from '@/components/dashboard/ScoreChart.vue'
 import FeedbackCard from '@/components/dashboard/FeedbackCard.vue'
 import DialogueTimeline from '@/components/dashboard/DialogueTimeline.vue'
 import SbarCard from '@/components/dashboard/SbarCard.vue'
 import { fetchHistoryDetail } from '@/services/apiService'
+import { dimensionAxes } from '@/types/game'
 import type { ScoreResult } from '@/types/game'
 
 const router = useRouter()
@@ -112,40 +114,47 @@ function formatDate(iso: string) {
             <h2 class="report-title">成果報告</h2>
           </section>
 
-          <!-- Score Hero -->
-          <section class="score-hero">
-            <div class="score-hero-left">
-              <RadarChart :scores="result.dimension_scores" />
-            </div>
-            <div class="score-hero-right">
-              <div class="score-display">
-                <span class="score-number" :class="scoreColorClass">{{ result.overall_score }}</span>
-                <span class="score-max">/100</span>
+          <IsbarJseReport
+            v-if="result.isbar_evaluation && result.jse_evaluation"
+            :score="result"
+          />
+          <!-- Sessions scored before the ISBAR change keep their original layout -->
+          <template v-else-if="result.dimension_scores">
+            <!-- Score Hero -->
+            <section class="score-hero">
+              <div class="score-hero-left">
+                <RadarChart :axes="dimensionAxes(result.dimension_scores)" />
               </div>
-              <span class="level-badge" :style="{ background: levelGradient }">
-                {{ result.level_label }}
-              </span>
-              <div class="score-bars">
-                <ScoreChart :scores="result.dimension_scores" />
+              <div class="score-hero-right">
+                <div class="score-display">
+                  <span class="score-number" :class="scoreColorClass">{{ result.overall_score }}</span>
+                  <span class="score-max">/100</span>
+                </div>
+                <span class="level-badge" :style="{ background: levelGradient }">
+                  {{ result.level_label }}
+                </span>
+                <div class="score-bars">
+                  <ScoreChart :scores="result.dimension_scores" />
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
 
-          <!-- Feedback -->
-          <section class="feedback-section">
-            <FeedbackCard type="strengths" :items="result.strengths" />
-            <FeedbackCard type="improvements" :items="result.improvements" />
-          </section>
+            <!-- Feedback -->
+            <section class="feedback-section">
+              <FeedbackCard type="strengths" :items="result.strengths" />
+              <FeedbackCard type="improvements" :items="result.improvements" />
+            </section>
 
-          <section v-if="result.sbar_analysis" class="sbar-section">
-            <SbarCard :analysis="result.sbar_analysis" />
-          </section>
+            <section v-if="result.sbar_analysis" class="sbar-section">
+              <SbarCard :analysis="result.sbar_analysis" />
+            </section>
 
-          <!-- Key Moments -->
-          <section class="moments-section">
-            <h3 class="section-title">📍 關鍵時刻</h3>
-            <DialogueTimeline :moments="result.key_moments" />
-          </section>
+            <!-- Key Moments -->
+            <section class="moments-section">
+              <h3 class="section-title">📍 關鍵時刻</h3>
+              <DialogueTimeline :moments="result.key_moments" />
+            </section>
+          </template>
 
           <section class="action-buttons">
             <button class="btn btn-secondary" @click="router.push('/history')">返回歷史紀錄</button>

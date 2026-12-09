@@ -107,6 +107,7 @@ function viewDetail(sessionId: string) {
                     {{ item.overall_score }}
                   </span>
                   <span v-else class="text-muted">—</span>
+                  <span v-if="item.jse_total != null" class="jse-sub">同理心 {{ item.jse_total }}/15</span>
                 </td>
                 <td>
                   <span v-if="item.level_label" class="level-badge">{{ item.level_label }}</span>
@@ -286,6 +287,13 @@ function viewDetail(sessionId: string) {
 .badge--hard    { background: #fee2e2; color: #991b1b; }
 
 /* Score */
+.jse-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #64748b;
+}
+
 .score-num {
   font-size: 18px;
   font-weight: 800;
