@@ -35,6 +35,23 @@ def _json_skeleton_for_prompt() -> str:
                 "relieving_factors": ["緩解因素"],
                 "associated_symptoms": ["伴隨症狀"],
             },
+            "clinical_context": {
+                "scenario_title": "情境標題（如：術後急性出血與家屬焦慮）",
+                "ward": "病房（如：7B）",
+                "bed": "床號（如：12-2）",
+                "hospital_day": "住院或術後天數（如：左膝人工關節置換術後第 1 天）",
+                "event": "剛剛發生、促使護理師前來的事件（客觀描述）",
+                "event_time": "事件發生時間（如：30 分鐘前）",
+                "vital_signs": {
+                    "temperature_c": 36.8,
+                    "heart_rate": 88,
+                    "respiratory_rate": 20,
+                    "systolic_bp": 128,
+                    "diastolic_bp": 76,
+                    "spo2": 97,
+                },
+                "key_findings": ["關鍵身體評估發現（如：傷口滲血範圍、引流量、呼吸音）"],
+            },
             "family_members": [
                 {
                     "name": "王太太",
@@ -122,4 +139,5 @@ def build_scenario_generation_prompt(difficulty: str, topic: str | None = None) 
 9. 情境要符合真實臨床場景
 10. 依難度調整家屬與溝通挑戰的強度
 11. time_limit_seconds 可填列示值；伺服器端可能依難度再校正
-12. 只回傳 JSON，不要有其他文字"""
+12. clinical_context 必須與診斷、疼痛狀況一致：vital_signs 為護理師剛量到的最新數值，應反映事件（如出血時心跳偏快、血壓偏低），數值需在合理生理範圍內；event 與 event_time 要具體
+13. 只回傳 JSON，不要有其他文字"""

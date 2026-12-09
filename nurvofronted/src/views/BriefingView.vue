@@ -125,6 +125,7 @@ function enterScene(): void {
           <PatientCard
             :patient="scenarioStore.scenario.patient_profile"
             :pain-severity="painSeverity"
+            :clinical="scenarioStore.scenario.clinical_context"
           />
         </div>
 

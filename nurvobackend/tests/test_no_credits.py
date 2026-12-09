@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 from main import app
-from models.scenario import CorrectAnswers, FamilyMember, PainDetails, PatientProfile, Scenario
+from models.scenario import ClinicalContext, CorrectAnswers, FamilyMember, PainDetails, PatientProfile, Scenario, VitalSigns
 from routers import scenario as scenario_router
 from routers.deps import get_current_user
 
@@ -51,6 +51,23 @@ def _scenario() -> Scenario:
             aggravating_factors=[],
             relieving_factors=[],
             associated_symptoms=[],
+        ),
+        clinical_context=ClinicalContext(
+            scenario_title="術後疼痛",
+            ward="7B",
+            bed="12-2",
+            hospital_day="術後第 1 天",
+            event="翻身後傷口疼痛加劇",
+            event_time="20 分鐘前",
+            vital_signs=VitalSigns(
+                temperature_c=36.8,
+                heart_rate=96,
+                respiratory_rate=20,
+                systolic_bp=132,
+                diastolic_bp=80,
+                spo2=97,
+            ),
+            key_findings=[],
         ),
         family_members=family,
         communication_challenges=[],

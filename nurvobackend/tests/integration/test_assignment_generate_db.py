@@ -18,11 +18,13 @@ from fastapi import HTTPException
 
 import db
 from models.scenario import (
+    ClinicalContext,
     CorrectAnswers,
     FamilyMember,
     PainDetails,
     PatientProfile,
     Scenario,
+    VitalSigns,
 )
 from routers import scenario as scenario_router
 
@@ -44,6 +46,23 @@ def _valid_scenario() -> Scenario:
         pain_details=PainDetails(
             location="腹部", severity=7, type="刺痛", duration="2 小時", onset="手術後",
             aggravating_factors=[], relieving_factors=[], associated_symptoms=[],
+        ),
+        clinical_context=ClinicalContext(
+            scenario_title="術後疼痛",
+            ward="7B",
+            bed="12-2",
+            hospital_day="術後第 1 天",
+            event="翻身後傷口疼痛加劇",
+            event_time="20 分鐘前",
+            vital_signs=VitalSigns(
+                temperature_c=36.8,
+                heart_rate=96,
+                respiratory_rate=20,
+                systolic_bp=132,
+                diastolic_bp=80,
+                spo2=97,
+            ),
+            key_findings=[],
         ),
         family_members=[
             FamilyMember(name="王小美", gender="女", relationship="女兒",

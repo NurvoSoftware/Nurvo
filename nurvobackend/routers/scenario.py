@@ -78,6 +78,7 @@ async def generate_scenario_endpoint(
     # Build system prompts for patient and family NPCs
     patient = scenario.patient_profile
     pain = scenario.pain_details
+    clinical = scenario.clinical_context
 
     patient_system_prompt = build_patient_prompt(
         name=patient.name,
@@ -92,6 +93,8 @@ async def generate_scenario_endpoint(
         aggravating_factors=pain.aggravating_factors,
         relieving_factors=pain.relieving_factors,
         associated_symptoms=pain.associated_symptoms,
+        event=clinical.event,
+        event_time=clinical.event_time,
     )
 
     family_system_prompts = [
@@ -103,6 +106,8 @@ async def generate_scenario_endpoint(
             emotional_state=fm.emotional_state,
             patient_name=patient.name,
             interjection_triggers=fm.interjection_triggers,
+            event=clinical.event,
+            event_time=clinical.event_time,
         )
         for fm in scenario.family_members
     ]

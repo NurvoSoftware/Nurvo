@@ -9,6 +9,8 @@ def build_family_prompt(
     emotional_state: str,
     patient_name: str,
     interjection_triggers: list[str],
+    event: str = "",
+    event_time: str = "",
 ) -> str:
     triggers = "、".join(interjection_triggers) if interjection_triggers else "任何與病患相關的話題"
 
@@ -20,6 +22,10 @@ def build_family_prompt(
 - 與病患（{patient_name}）的關係：{relationship}
 - 性格類型：{personality}
 - 當前情緒狀態：{emotional_state}
+
+## 剛剛發生的事（{event_time}）
+{event or "（無特殊事件）"}
+你在旁邊看到了這件事，這是你現在擔心的原因。
 
 ## 行為規則
 1. 你非常擔心{patient_name}的狀況，情緒{emotional_state}

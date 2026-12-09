@@ -119,6 +119,27 @@ export interface FamilyMember {
   interjection_triggers: string[]
 }
 
+export interface VitalSigns {
+  temperature_c: number
+  heart_rate: number
+  respiratory_rate: number
+  systolic_bp: number
+  diastolic_bp: number
+  spo2: number
+}
+
+/** Ward/bed, the triggering event and latest vitals — what the ISBAR rubric checks the record against. */
+export interface ClinicalContext {
+  scenario_title: string
+  ward: string
+  bed: string
+  hospital_day: string
+  event: string
+  event_time: string
+  vital_signs: VitalSigns
+  key_findings: string[]
+}
+
 export interface CorrectAnswers {
   expected_info_gathered: string[]
   ideal_empathy_phrases: string[]
@@ -130,6 +151,7 @@ export interface Scenario {
   id: string
   patient_profile: PatientProfile
   pain_details: PainDetails
+  clinical_context?: ClinicalContext
   family_members: FamilyMember[]
   communication_challenges: string[]
   correct_answers: CorrectAnswers

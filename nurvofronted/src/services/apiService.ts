@@ -71,6 +71,23 @@ function createMockScenarioResponse(difficulty: ScenarioDifficulty = 'medium'): 
         relieving_factors: ['平躺休息'],
         associated_symptoms: ['焦慮', '冒冷汗'],
       },
+      clinical_context: {
+        scenario_title: '術後傷口疼痛與家屬擔憂',
+        ward: '7B',
+        bed: '12-2',
+        hospital_day: '腹部手術後第 1 天',
+        event: '翻身後右下腹傷口刺痛加劇，冒冷汗',
+        event_time: '20 分鐘前',
+        vital_signs: {
+          temperature_c: 37.2,
+          heart_rate: 98,
+          respiratory_rate: 20,
+          systolic_bp: 142,
+          diastolic_bp: 86,
+          spo2: 97,
+        },
+        key_findings: ['傷口敷料乾燥無滲血'],
+      },
       family_members: [
         {
           name: '王太太',

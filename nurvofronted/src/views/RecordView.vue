@@ -107,7 +107,7 @@ onMounted(() => {
           <textarea
             v-model="content"
             class="record-textarea"
-            placeholder="請描述病患的疼痛狀況、位置、程度、持續時間、你的評估與護理計畫..."
+            placeholder="請依 ISBAR 順序撰寫交班紀錄：&#10;I 身分確認：你的姓名／單位，病患姓名、床號、年齡性別&#10;S 現況：發生了什麼、何時開始&#10;B 背景：診斷、病史、用藥、過敏史&#10;A 評估：生命徵象與你的臨床判斷&#10;R 建議：需醫師處理的事項與後續追蹤"
           ></textarea>
           <div class="record-textarea-card__footer">
             <span class="record-textarea-card__hint">請輸入內容</span>

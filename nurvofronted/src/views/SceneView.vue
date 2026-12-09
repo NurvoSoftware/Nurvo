@@ -218,6 +218,7 @@ onBeforeUnmount(() => {
       <PatientCard
         :patient="scenarioStore.scenario.patient_profile"
         :pain-severity="scenarioStore.scenario.pain_details.severity"
+        :clinical="scenarioStore.scenario.clinical_context"
       />
     </Dialog>
   </div>
