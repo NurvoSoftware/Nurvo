@@ -54,14 +54,47 @@ describe('LastRecordCard', () => {
       coaching_summary: { strengths: '好', actionable_improvements: '回應家屬對手術延期的擔憂' },
     }
 
-    const text = mount(LastRecordCard, {
+    const wrapper = mount(LastRecordCard, {
       props: { record: isbarRecord },
       global: { stubs: { RouterLink: RouterLinkStub } },
-    }).text()
+    })
+    const text = wrapper.text()
 
     expect(text).toContain('ISBAR')
     expect(text).toContain('R 建議')
     expect(text).toContain('11')
     expect(text).toContain('回應家屬對手術延期的擔憂')
+    // I always gets its own line, even when it is not the weakest section.
+    const iLine = wrapper.find('.last-record-identification')
+    expect(iLine.text()).toContain('I 身分確認')
+    expect(iLine.text()).toContain('16/20')
+  })
+
+  it('the I line names what was missing, falling back to the feedback when nothing was', () => {
+    const item = (score: number, missing: string[] = [], feedback = '') => ({
+      score,
+      evidence_quotes: [],
+      missing_elements: missing,
+      feedback,
+    })
+    const make = (I: ReturnType<typeof item>): LatestRecord => ({
+      ...record,
+      dimension_scores: null,
+      isbar_evaluation: { I, S: item(18), B: item(18), A: item(18), R: item(18), hallucination_flags: [], total_score: 0 },
+    })
+    const mountWith = (r: LatestRecord) =>
+      mount(LastRecordCard, { props: { record: r }, global: { stubs: { RouterLink: RouterLinkStub } } })
+
+    expect(mountWith(make(item(12, ['交班者單位', '病患年齡']))).find('.last-record-identification').text()).toContain(
+      '交班者單位、病患年齡',
+    )
+    expect(mountWith(make(item(20, [], '身分資訊完整'))).find('.last-record-identification').text()).toContain(
+      '身分資訊完整',
+    )
+  })
+
+  it('legacy records have no I line', () => {
+    const wrapper = mount(LastRecordCard, { props: { record }, global: { stubs: { RouterLink: RouterLinkStub } } })
+    expect(wrapper.find('.last-record-identification').exists()).toBe(false)
   })
 })

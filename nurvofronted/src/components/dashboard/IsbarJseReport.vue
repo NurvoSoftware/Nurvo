@@ -16,6 +16,14 @@ const isbar = computed(() => props.score.isbar_evaluation as IsbarEvaluation)
 const jse = computed(() => props.score.jse_evaluation as JseEvaluation)
 const coaching = computed(() => props.score.coaching_summary as CoachingSummary | null)
 
+const isbarAxes = computed(() =>
+  ISBAR_SECTIONS.map((sec) => ({
+    label: `${sec.key} ${sec.label}`,
+    value: isbar.value[sec.key].score,
+    max: 20,
+  })),
+)
+
 const jseAxes = computed(() =>
   JSE_FACETS.map((f) => ({ label: f.label, value: jse.value[f.key].score, max: 5 })),
 )
@@ -29,39 +37,19 @@ function band(ratio: number): string {
 </script>
 
 <template>
+  <!-- Top to bottom: ISBAR (the record), Jefferson (the dialogue), then the summary. -->
   <div class="isbar-jse-report">
-    <section class="hero">
-      <div class="hero-track">
-        <p class="track-label">ISBAR 交班紀錄</p>
-        <p class="isbar-total score" :class="band(isbar.total_score / 100)">
-          {{ isbar.total_score }}<span class="score-max">/100</span>
-        </p>
-        <span class="level-badge" :class="band(isbar.total_score / 100)">{{ score.level_label }}</span>
-      </div>
-      <div class="hero-track hero-jse">
-        <RadarChart :axes="jseAxes" />
-        <div>
-          <p class="track-label">同理心（Jefferson 量表）</p>
-          <p class="jse-total score" :class="band(jse.total_score / 15)">
-            {{ jse.total_score }}<span class="score-max">/15</span>
+    <section class="report-block" data-block="isbar">
+      <header class="block-head">
+        <RadarChart :axes="isbarAxes" class="block-radar" />
+        <div class="block-score">
+          <p class="track-label">📋 ISBAR 交班紀錄</p>
+          <p class="isbar-total score" :class="band(isbar.total_score / 100)">
+            {{ isbar.total_score }}<span class="score-max">/100</span>
           </p>
+          <span class="level-badge" :class="band(isbar.total_score / 100)">{{ score.level_label }}</span>
         </div>
-      </div>
-    </section>
-
-    <section v-if="coaching" class="coaching">
-      <div class="coaching-box strengths">
-        <p class="coaching-title">💪 本次亮點</p>
-        <p>{{ coaching.strengths }}</p>
-      </div>
-      <div class="coaching-box improvements">
-        <p class="coaching-title">🎯 下次優先改進</p>
-        <p>{{ coaching.actionable_improvements }}</p>
-      </div>
-    </section>
-
-    <section class="card">
-      <h3 class="card-title">📋 ISBAR 交班紀錄評分</h3>
+      </header>
       <div v-if="isbar.hallucination_flags.length" class="hallucination" role="alert">
         <p class="hallucination-title">⚠️ 紀錄中有對話與情境都沒有出現的內容，該項不計分</p>
         <ul>
@@ -88,8 +76,16 @@ function band(ratio: number): string {
       </ul>
     </section>
 
-    <section class="card">
-      <h3 class="card-title">💬 同理心（對話）評分</h3>
+    <section class="report-block" data-block="jse">
+      <header class="block-head">
+        <RadarChart :axes="jseAxes" class="block-radar" />
+        <div class="block-score">
+          <p class="track-label">💬 Jefferson 同理心（對話）</p>
+          <p class="jse-total score" :class="band(jse.total_score / 15)">
+            {{ jse.total_score }}<span class="score-max">/15</span>
+          </p>
+        </div>
+      </header>
       <ul class="rows">
         <li v-for="f in JSE_FACETS" :key="f.key" class="jse-row">
           <span class="letter" :class="band(jse[f.key].score / 5)">{{ jse[f.key].score }}</span>
@@ -109,6 +105,17 @@ function band(ratio: number): string {
         </li>
       </ul>
     </section>
+
+    <section v-if="coaching" class="report-block coaching" data-block="coaching">
+      <div class="coaching-box strengths">
+        <p class="coaching-title">💪 本次亮點</p>
+        <p>{{ coaching.strengths }}</p>
+      </div>
+      <div class="coaching-box improvements">
+        <p class="coaching-title">🎯 下次優先改進</p>
+        <p>{{ coaching.actionable_improvements }}</p>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -120,32 +127,31 @@ function band(ratio: number): string {
   margin-bottom: 22px;
 }
 
-.hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  gap: 34px;
-  background: rgba(255, 255, 255, 0.78);
-  border-radius: 22px;
+.report-block {
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 20px;
   border: 1px solid rgba(203, 213, 225, 0.9);
-  padding: 28px 32px;
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08);
+  padding: 24px 28px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.06);
 }
 
-.hero-track {
+.block-head {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-bottom: 18px;
+}
+
+.block-radar {
+  width: 190px;
+  height: 190px;
+  flex-shrink: 0;
+}
+
+.block-score {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.hero-jse {
-  flex-direction: row;
-  align-items: center;
-}
-
-.hero-jse :deep(.radar-chart) {
-  width: 170px;
-  height: 170px;
 }
 
 .track-label {
@@ -187,9 +193,13 @@ function band(ratio: number): string {
 .level-badge.fair { background: linear-gradient(135deg, #eab308, #ca8a04); }
 .level-badge.poor { background: linear-gradient(135deg, #ef4444, #dc2626); }
 
-.coaching {
+.report-block.coaching {
   display: flex;
   gap: 18px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 
 .coaching-box {
@@ -215,20 +225,6 @@ function band(ratio: number): string {
   font-size: 14px;
   font-weight: 700;
   color: #0f172a;
-}
-
-.card {
-  background: #ffffff;
-  border-radius: 14px;
-  border: 1px solid #e2e8f0;
-  padding: 20px;
-}
-
-.card-title {
-  margin: 0 0 14px;
-  font-size: 16px;
-  font-weight: 700;
-  color: #1e293b;
 }
 
 .hallucination {
@@ -337,8 +333,8 @@ function band(ratio: number): string {
 }
 
 @media (max-width: 720px) {
-  .hero,
-  .coaching {
+  .block-head,
+  .report-block.coaching {
     flex-direction: column;
   }
 }

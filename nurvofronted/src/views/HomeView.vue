@@ -17,7 +17,7 @@ function toggleFaq(i: number) {
 const faqs = [
   {
     q: 'Nurvo 是什麼？',
-    a: 'Nurvo 是 AI 驅動的護理溝通訓練平台。學員透過與 AI 病患及家屬對話，在安全環境中練習臨床溝通技巧，結束後立即獲得多維度量化回饋報告。',
+    a: 'Nurvo 是 AI 驅動的護理溝通訓練平台。學員透過與 AI 病患及家屬對話，在安全環境中練習臨床溝通技巧，結束後立即獲得 ISBAR 交班與同理心的雙軌回饋報告。',
   },
   {
     q: '需要安裝任何軟體嗎？',
@@ -51,7 +51,7 @@ const features = [
   { icon: '🧠', title: 'AI 動態情境生成', desc: '每次練習由 AI 即時生成臨床情境，確保訓練多樣性，告別死記固定劇本。' },
   { icon: '👨‍👩‍👧', title: '多角色即時互動', desc: '同時與 AI 病患及三位家屬對話，模擬真實護理溝通的複雜人際動態。' },
   { icon: '🎤', title: '語音文字雙模式', desc: '支援語音與文字輸入，全程繁體中文，貼近台灣臨床真實環境。' },
-  { icon: '📊', title: '多維度量化回饋', desc: 'LLM 評分引擎從同理心、問診流程到溝通清晰度全面評估，每次都有數據。' },
+  { icon: '📊', title: '雙軌量化回饋', desc: 'ISBAR 交班紀錄與 Jefferson 同理心分開評分，每一分都附上你寫的或說的原句。' },
   { icon: '🏥', title: '真實臨床場景設計', desc: '情境涵蓋急性、慢性、術後等多種護理情況，符合護理教育框架。' },
   { icon: '📈', title: '進步可視化追蹤', desc: '完整訓練記錄與趨勢分析，讓成長看得見、管理者看得懂。' },
 ]
@@ -59,7 +59,30 @@ const features = [
 const steps = [
   { num: '01', title: '選擇情境難度', desc: '根據學習目標選擇難度，系統即時生成專屬臨床案例與角色設定。' },
   { num: '02', title: '沉浸式對話練習', desc: '與 AI 病患及家屬進行自然對話，語音或文字均可，無須腳本。' },
-  { num: '03', title: '獲得即時回饋', desc: '對話結束後立即收到多維度評分報告與具體改善建議，持續精進。' },
+  { num: '03', title: '獲得即時回饋', desc: '對話結束後立即依 ISBAR 交班與 Jefferson 同理心量表評分，附具體改善建議。' },
+]
+
+// Theory text is the researcher's own wording (expert-validity study); keep it verbatim.
+const isbarTips = [
+  { letter: 'I', name: 'Introduction 介紹與身分確認', text: '說明自己的姓名、職稱、單位，並明確核對病患的姓名與床號' },
+  { letter: 'S', name: 'Situation 狀況', text: '明確指出目前發生的核心問題與病人當前狀況。' },
+  { letter: 'B', name: 'Background 背景', text: '補充相關病史、入住原因或近期治療背景。' },
+  { letter: 'A', name: 'Assessment 評估', text: '給出你的專業護理評估與生命徵象數據。' },
+  { letter: 'R', name: 'Recommendation 建議', text: '提出具體的護理處置建議或後續追蹤需求。' },
+]
+
+// What the scorer actually grades against — a summary of the researcher's rubric.
+const isbarCriteria = [
+  { letter: 'I', text: '身分確認：交班者與病患身分、床號是否完整正確' },
+  { letter: 'S', text: '現況：核心問題與發生時間是否明確' },
+  { letter: 'B', text: '背景：診斷、相關病史、用藥與過敏史' },
+  { letter: 'A', text: '評估：生命徵象與臨床研判是否完整' },
+  { letter: 'R', text: '建議：具體處置建議與追蹤重點' },
+]
+const jseCriteria = [
+  { name: '觀點取替', text: '主動確認病人與家屬的擔憂與感受' },
+  { name: '慈悲關懷', text: '接納情緒、語氣溫和，並表達支持' },
+  { name: '設身處地', text: '用開放式提問與同理轉述，留給對方表達的空間' },
 ]
 
 function startGame() {
@@ -115,6 +138,70 @@ function startGame() {
         </div>
       </section>
     </main>
+
+    <!-- ── Theory & scoring basis ── -->
+    <section class="section theory-section">
+      <div class="section-inner">
+        <div class="section-header">
+          <span class="section-eyebrow">理論基礎</span>
+          <h2 class="section-title theory-title">歡迎來到「生成式 AI 輔助護病溝通模擬教學系統」！</h2>
+          <p class="section-subtitle theory-subtitle">
+            臨床上的每一場對話，都是建立護病信任、確保病人安全的核心關鍵。<br />
+            請放鬆心情，將這裡當成你可以安心練習、隨時修正的實戰演練場，讓我們一起精進溝通力！
+          </p>
+        </div>
+
+        <div class="theory-grid">
+          <div class="theory-card">
+            <h3 class="theory-card-title">🎯 本關卡核心目標</h3>
+            <p>
+              在本關卡中，你將面對由 AI 模擬的真實病人與家屬情境。你需要評估當下情境、適時安撫情緒、採集關鍵病情資訊，並在對話後運用
+              ISBAR 結構化原則完成病歷紀錄與溝通彙報。
+            </p>
+          </div>
+          <div class="theory-card">
+            <h3 class="theory-card-title">💡 臨床溝通與 ISBAR 實戰心法</h3>
+            <p><strong>同理與傾聽：</strong>先處理情緒，再處理事情。適度展現同理心與回應，能迅速降低家屬與病人的焦慮。</p>
+            <p><strong>精準引導採集：</strong>透過開放式與引導式提問，在有限時間內釐清主訴與關鍵風險。</p>
+            <p><strong>ISBAR 結構化思考：</strong></p>
+            <ul class="isbar-tips">
+              <li v-for="tip in isbarTips" :key="tip.letter" class="isbar-tip">
+                <span class="tip-letter">{{ tip.letter }}</span>
+                <span><strong>{{ tip.name }}</strong>：{{ tip.text }}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <h3 class="criteria-heading">評分依據</h3>
+        <p class="criteria-intro">
+          AI 依兩套理論分開評分，兩個分數各自呈現、不合併：交班紀錄看 ISBAR，對話過程看 Jefferson 同理心量表。
+        </p>
+        <div class="theory-grid">
+          <div class="theory-card criteria-card">
+            <h4 class="criteria-title">📋 ISBAR 結構化交班 <span>五構面各 20 分，共 100 分</span></h4>
+            <ul class="criteria-list">
+              <li v-for="c in isbarCriteria" :key="c.letter">
+                <span class="tip-letter">{{ c.letter }}</span>{{ c.text }}
+              </li>
+            </ul>
+            <p class="criteria-note">紀錄中出現對話與情境都沒有的內容（捏造），該項不給分。</p>
+          </div>
+          <div class="theory-card criteria-card">
+            <h4 class="criteria-title">💬 Jefferson 同理心量表（JSE-HP） <span>三構面各 1–5 分，共 15 分</span></h4>
+            <ul class="criteria-list">
+              <li v-for="c in jseCriteria" :key="c.name"><strong>{{ c.name }}：</strong>{{ c.text }}</li>
+            </ul>
+            <p class="criteria-note">依你在對話中的實際用語評分，與交班紀錄無關。</p>
+          </div>
+        </div>
+
+        <div class="theory-cta">
+          <p>準備好了嗎？點擊下方按鈕，開始你的溝通模擬挑戰！</p>
+          <button class="cta-primary" @click="startGame">開始訓練</button>
+        </div>
+      </div>
+    </section>
 
     <!-- ── How it works ── -->
     <section class="section steps-section">
@@ -485,6 +572,119 @@ function startGame() {
 }
 
 /* ── Steps ── */
+/* ── Theory ── */
+.theory-title {
+  font-size: 32px;
+}
+
+.theory-subtitle {
+  max-width: 760px;
+}
+
+.theory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.theory-card {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #dbeafe;
+  border-radius: 18px;
+  padding: 28px;
+  color: #334155;
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.theory-card p {
+  margin: 0 0 8px;
+}
+
+.theory-card-title {
+  margin: 0 0 12px;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--nurvo-text-primary);
+}
+
+.isbar-tips,
+.criteria-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.isbar-tips li,
+.criteria-list li {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.tip-letter {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin-top: 3px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: var(--nurvo-primary);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.criteria-heading {
+  margin: 56px 0 8px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--nurvo-text-primary);
+}
+
+.criteria-intro {
+  margin: 0 auto 28px;
+  max-width: 640px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.7;
+  color: #64748b;
+}
+
+.criteria-title {
+  margin: 0 0 12px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--nurvo-text-primary);
+}
+
+.criteria-title span {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nurvo-primary);
+}
+
+.criteria-note {
+  margin: 10px 0 0 !important;
+  font-size: 13px;
+  color: #b45309;
+}
+
+.theory-cta {
+  margin-top: 48px;
+  text-align: center;
+}
+
+.theory-cta p {
+  margin: 0 0 18px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--nurvo-text-primary);
+}
+
 .steps-section {}
 
 .steps-grid {
@@ -827,6 +1027,8 @@ function startGame() {
   .steps-grid { grid-template-columns: 1fr; gap: 16px; }
   .step-card::after { display: none; }
   .feat-grid { grid-template-columns: 1fr; gap: 16px; }
+  .theory-grid { grid-template-columns: 1fr; gap: 16px; }
+  .theory-title { font-size: 24px; }
 
   .contact-inner { grid-template-columns: 1fr; gap: 40px; }
   .cta-card { padding: 32px 24px; }

@@ -69,8 +69,34 @@ describe('IsbarJseReport', () => {
     expect(warning.text()).toContain('WBC 15,800')
   })
 
-  it('draws the empathy chart as a triangle on the 1-5 scale', () => {
-    const radar = mount(IsbarJseReport, { props: { score: score() } }).findComponent(RadarChart)
+  it('reads top to bottom: ISBAR block, then Jefferson block, then the coaching summary', () => {
+    const wrapper = mount(IsbarJseReport, { props: { score: score() } })
+    const blocks = wrapper.findAll('.report-block').map((b) => b.attributes('data-block'))
+
+    expect(blocks).toEqual(['isbar', 'jse', 'coaching'])
+    expect(wrapper.find('[data-block="isbar"] .isbar-total').exists()).toBe(true)
+    expect(wrapper.find('[data-block="jse"] .jse-total').exists()).toBe(true)
+  })
+
+  it('draws ISBAR as a pentagon on the 0-20 scale inside the ISBAR block', () => {
+    const radar = mount(IsbarJseReport, { props: { score: score() } })
+      .find('[data-block="isbar"]')
+      .findComponent(RadarChart)
+
+    expect(radar.props('axes')).toEqual([
+      { label: 'I 身分確認', value: 16, max: 20 },
+      { label: 'S 現況', value: 16, max: 20 },
+      { label: 'B 背景', value: 13, max: 20 },
+      { label: 'A 評估', value: 14, max: 20 },
+      { label: 'R 建議', value: 11, max: 20 },
+    ])
+    expect(radar.findAll('circle')).toHaveLength(5)
+  })
+
+  it('draws the empathy chart as a triangle on the 1-5 scale inside the Jefferson block', () => {
+    const radar = mount(IsbarJseReport, { props: { score: score() } })
+      .find('[data-block="jse"]')
+      .findComponent(RadarChart)
 
     expect(radar.props('axes')).toEqual([
       { label: '觀點取替', value: 3, max: 5 },

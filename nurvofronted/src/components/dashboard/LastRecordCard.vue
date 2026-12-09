@@ -30,6 +30,15 @@ const weakest = computed(() => {
   return { label: DIMENSION_LABELS[key], score, max: 100 }
 })
 
+// Identification always gets a line: a wrong bed or name is a patient-safety error,
+// so it should be visible even when another section scored lower.
+const identification = computed(() => {
+  const item = props.record.isbar_evaluation?.I
+  if (!item) return null
+  const advice = item.missing_elements.length ? `遺漏：${item.missing_elements.join('、')}` : item.feedback
+  return { score: item.score, advice }
+})
+
 const topImprovements = computed(() => {
   const advice = props.record.coaching_summary?.actionable_improvements
   return advice ? [advice] : props.record.improvements.slice(0, 3)
@@ -71,6 +80,10 @@ const sbarGaps = computed(() => {
       </div>
 
       <div class="last-record-detail">
+        <p v-if="identification" class="last-record-identification">
+          <span class="identification-tag">I 身分確認 {{ identification.score }}/20</span>
+          {{ identification.advice }}
+        </p>
         <p v-if="topImprovements.length" class="block-label">這次可以注意</p>
         <ul v-if="topImprovements.length" class="last-record-improvements">
           <li v-for="(item, i) in topImprovements" :key="i">{{ item }}</li>
@@ -143,6 +156,23 @@ const sbarGaps = computed(() => {
   font-weight: 800;
   color: #b45309;
   line-height: 1;
+}
+
+.last-record-identification {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #44403c;
+}
+
+.identification-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 700;
 }
 
 .last-record-score small {
