@@ -19,13 +19,12 @@ services:
       - nurvo_pgdata:/var/lib/postgresql/data
       # Runs once on an empty volume, in filename order: schema → migration → seed.
       - ./db-init:/docker-entrypoint-initdb.d:ro
-      # The numbered production migrations, run after db-init (the "10-" prefix sorts
-      # them last) so a fresh local DB matches production. One source of truth: these
-      # are the same files RUNBOOK tells you to apply by hand in production.
-      - ../nurvobackend/migrations/001_add_users_role.sql:/docker-entrypoint-initdb.d/10-001_add_users_role.sql:ro
-      - ../nurvobackend/migrations/002_add_classes.sql:/docker-entrypoint-initdb.d/10-002_add_classes.sql:ro
-      - ../nurvobackend/migrations/003_add_assignments.sql:/docker-entrypoint-initdb.d/10-003_add_assignments.sql:ro
-      - ../nurvobackend/migrations/004_isbar_jse.sql:/docker-entrypoint-initdb.d/10-004_isbar_jse.sql:ro
+      # The numbered production migrations, run by db-init/10-migrations.sh after the
+      # other init files, so a fresh local DB matches production. One source of truth:
+      # these are the same files RUNBOOK tells you to apply by hand in production.
+      # (Mounted beside, not into, the read-only init dir: Docker cannot create mount
+      # points inside a read-only bind mount.)
+      - ../nurvobackend/migrations:/migrations:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nurvo -d nurvo"]
       interval: 5s
