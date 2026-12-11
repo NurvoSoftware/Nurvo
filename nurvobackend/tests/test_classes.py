@@ -161,6 +161,46 @@ class ClassAuthorizationTest(unittest.TestCase):
             self.assertEqual(r.status_code, 403, role)
 
 
+class ExportGateTest(unittest.TestCase):
+    """Who may ask for an export, and what a request must contain. What comes back is
+    covered against a real database in tests/integration/test_export_db.py."""
+
+    def tearDown(self) -> None:
+        app.dependency_overrides.clear()
+
+    def _as(self, role: str) -> TestClient:
+        app.dependency_overrides[get_current_user] = lambda: _user(role)
+        return TestClient(app)
+
+    def _post(self, role: str, payload: dict):
+        # The class exists and is the caller's; no session rows.
+        conn = _FakeConn(fetchrow=lambda sql, *a: {"?column?": 1})
+        with patch("routers.classes.get_pool", return_value=_FakePool(conn)):
+            return self._as(role).post(f"/api/classes/{uuid.uuid4()}/export", json=payload)
+
+    def test_students_and_plain_users_cannot_export(self) -> None:
+        for role in ("user", "student"):
+            self.assertEqual(self._post(role, {"kind": "gradebook"}).status_code, 403, role)
+
+    def test_unknown_kind_is_rejected(self) -> None:
+        self.assertEqual(self._post("teacher", {"kind": "everything"}).status_code, 422)
+
+    def test_word_exports_need_a_selection(self) -> None:
+        for kind in ("handbook", "transcripts"):
+            for role in ("teacher", "admin"):
+                r = self._post(role, {"kind": kind, "session_ids": []})
+                self.assertEqual(r.status_code, 400, (kind, role))
+
+    def test_word_exports_cap_the_number_of_sessions(self) -> None:
+        ids = [str(uuid.uuid4()) for _ in range(31)]
+        r = self._post("teacher", {"kind": "handbook", "session_ids": ids})
+        self.assertEqual(r.status_code, 400)
+
+    def test_malformed_session_id_is_rejected(self) -> None:
+        r = self._post("teacher", {"kind": "transcripts", "session_ids": ["not-a-uuid"]})
+        self.assertEqual(r.status_code, 422)
+
+
 class ClassPassThroughTest(unittest.TestCase):
     """With the role gate satisfied, the happy paths return the shaped payload."""
 

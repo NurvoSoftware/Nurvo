@@ -1,15 +1,20 @@
 """Classes router — teachers create classes, students join by invite code."""
 
+import asyncio
 import secrets
 import uuid
 from datetime import datetime
+from functools import partial
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from db import get_pool
 from routers.deps import require_role
+from services.export_data import fetch_export_sessions, is_new_format
+from services.gradebook_export import build_gradebook
+from services.handbook_export import build_handbook, build_transcripts
 
 router = APIRouter(prefix="/classes", tags=["classes"])
 
@@ -36,6 +41,21 @@ class _CreateAssignment(BaseModel):
     topic: str = Field(..., min_length=1)
     difficulty: Literal["easy", "medium", "hard"]
     due_at: datetime | None = None
+
+
+_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+# A Word export is one page-heavy block per session and is built in memory; the
+# handbook is meant for a handful of cases, so a cap costs nothing and bounds the work.
+_MAX_WORD_SESSIONS = 30
+
+
+class _ExportRequest(BaseModel):
+    kind: Literal["gradebook", "transcripts", "handbook"]
+    # Empty means "the whole class" — allowed for the gradebook only.
+    session_ids: list[uuid.UUID] = Field(default_factory=list, max_length=1000)
+    hide_ai: bool = False
 
 
 def _class_row(row: object) -> dict:
@@ -367,6 +387,65 @@ async def assignment_completion(
         }
         for r in rows
     ]
+
+
+@router.post("/{class_id}/export")
+async def export_class(
+    class_id: uuid.UUID,
+    body: _ExportRequest,
+    current_user: dict = Depends(require_role("teacher", "admin")),
+) -> Response:
+    """Download a class's sessions as a gradebook (.xlsx), transcripts or the expert
+    handbook (.docx).
+
+    A teacher exports their own class; an admin any class. Either way only sessions
+    played after the student joined are reachable, and a request naming a session
+    outside that set is refused whole (404) rather than quietly trimmed.
+    """
+    if body.kind != "gradebook":
+        if not body.session_ids:
+            raise HTTPException(status_code=400, detail="請先勾選要匯出的練習場次")
+        if len(body.session_ids) > _MAX_WORD_SESSIONS:
+            raise HTTPException(
+                status_code=400, detail=f"Word 匯出一次最多 {_MAX_WORD_SESSIONS} 場，請減少勾選"
+            )
+
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        if current_user["role"] == "admin":
+            exists = await conn.fetchval("SELECT 1 FROM public.classes WHERE id = $1", class_id)
+            if exists is None:
+                raise HTTPException(status_code=404, detail="班級不存在")
+        else:
+            await _assert_owns_class(conn, class_id, current_user["id"])
+        sessions = await fetch_export_sessions(conn, class_id, body.session_ids)
+
+    if sessions is None:
+        raise HTTPException(status_code=404, detail="找不到所選的練習場次")
+    if not sessions:
+        raise HTTPException(status_code=400, detail="這個班級還沒有可匯出的練習")
+
+    if body.kind == "gradebook":
+        build, media_type, filename = build_gradebook, _XLSX, "nurvo-gradebook.xlsx"
+    elif body.kind == "transcripts":
+        build, media_type, filename = build_transcripts, _DOCX, "nurvo-transcripts.docx"
+    else:
+        if not all(is_new_format(s) for s in sessions):
+            raise HTTPException(
+                status_code=400,
+                detail="所選場次包含舊版評分（沒有 ISBAR 與同理心分數），無法放進專家手冊",
+            )
+        build = partial(build_handbook, hide_ai=body.hide_ai)
+        media_type, filename = _DOCX, "nurvo-handbook.docx"
+
+    # Building a document is CPU work; off the event loop so other requests keep moving.
+    data = await asyncio.to_thread(build, sessions)
+
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/{class_id}/leaderboard")
