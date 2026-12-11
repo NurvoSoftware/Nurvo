@@ -363,8 +363,11 @@ export async function updateUserRole(userId: string, role: UserRole): Promise<Ad
 
 // --- Classes (teacher) ---
 
-export async function createClass(name: string): Promise<TeacherClass> {
-  return request<TeacherClass>('/classes/', { method: 'POST', body: JSON.stringify({ name }) })
+export async function createClass(name: string, description = ''): Promise<TeacherClass> {
+  return request<TeacherClass>('/classes/', {
+    method: 'POST',
+    body: JSON.stringify({ name, description }),
+  })
 }
 
 export async function listClasses(): Promise<TeacherClass[]> {

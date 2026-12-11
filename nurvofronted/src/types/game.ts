@@ -18,6 +18,7 @@ export interface AdminUser extends User {
 export interface TeacherClass {
   id: string
   name: string
+  description: string | null
   invite_code: string
   created_at: string
   member_count: number

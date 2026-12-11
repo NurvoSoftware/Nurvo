@@ -75,6 +75,22 @@ class ClassesDbTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mine[0]["id"], created["id"])
         self.assertIn("joined_at", mine[0])
 
+    async def test_description_round_trips(self) -> None:
+        with_desc = await classes.create_class(
+            classes._CreateClass(name="有描述班", description="週三下午實習組"), self.teacher
+        )
+        without = await classes.create_class(classes._CreateClass(name="無描述班"), self.teacher)
+        self.assertEqual(with_desc["description"], "週三下午實習組")
+        self.assertIsNone(without["description"])
+
+        by_id = {c["id"]: c for c in await classes.list_classes(self.teacher)}
+        self.assertEqual(by_id[with_desc["id"]]["description"], "週三下午實習組")
+        self.assertIsNone(by_id[without["id"]]["description"])
+
+        # Resetting the invite code must not drop the description from the payload.
+        reset = await classes.reset_invite(uuid.UUID(with_desc["id"]), self.teacher)
+        self.assertEqual(reset["description"], "週三下午實習組")
+
     async def test_rejoin_keeps_original_joined_at(self) -> None:
         created = await classes.create_class(classes._CreateClass(name="重複加入班"), self.teacher)
         code = classes._JoinClass(invite_code=created["invite_code"])

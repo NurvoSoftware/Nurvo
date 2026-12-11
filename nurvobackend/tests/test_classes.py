@@ -63,10 +63,11 @@ class _FakePool:
         return _AsyncCtx(self._conn)
 
 
-def _class_record(name: str = "內外科 A 班") -> dict:
+def _class_record(name: str = "內外科 A 班", description: str | None = None) -> dict:
     return {
         "id": uuid.uuid4(),
         "name": name,
+        "description": description,
         "invite_code": "ABCD2345",
         "created_at": datetime.now(timezone.utc),
     }
@@ -181,6 +182,42 @@ class ClassPassThroughTest(unittest.TestCase):
 
     def test_create_rejects_blank_name(self) -> None:
         r = self._as("teacher").post("/api/classes/", json={"name": ""})
+        self.assertEqual(r.status_code, 422)
+
+    def test_create_stores_and_returns_description(self) -> None:
+        seen: list[tuple] = []
+
+        def fetchrow(sql: str, *args: object) -> dict:
+            seen.append(args)
+            return _class_record(description="週三下午實習組")
+
+        with patch("routers.classes.get_pool", return_value=_FakePool(_FakeConn(fetchrow=fetchrow))):
+            r = self._as("teacher").post(
+                "/api/classes/", json={"name": "內外科 A 班", "description": "  週三下午實習組  "}
+            )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["description"], "週三下午實習組")
+        self.assertIn("週三下午實習組", seen[0])  # trimmed before it reaches the query
+
+    def test_create_without_description_stores_null(self) -> None:
+        seen: list[tuple] = []
+
+        def fetchrow(sql: str, *args: object) -> dict:
+            seen.append(args)
+            return _class_record()
+
+        with patch("routers.classes.get_pool", return_value=_FakePool(_FakeConn(fetchrow=fetchrow))):
+            for payload in ({"name": "X"}, {"name": "X", "description": "   "}):
+                r = self._as("teacher").post("/api/classes/", json=payload)
+                self.assertEqual(r.status_code, 200)
+                self.assertIsNone(r.json()["description"])
+        # Blank is stored as NULL, not as an empty string.
+        self.assertTrue(all(None in args for args in seen))
+
+    def test_create_rejects_overlong_description(self) -> None:
+        r = self._as("teacher").post(
+            "/api/classes/", json={"name": "X", "description": "字" * 501}
+        )
         self.assertEqual(r.status_code, 422)
 
     def test_reset_invite_unknown_class_is_404(self) -> None:

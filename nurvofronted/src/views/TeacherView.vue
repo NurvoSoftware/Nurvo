@@ -9,7 +9,10 @@ const classes = ref<TeacherClass[]>([])
 const loading = ref(true)
 const loadError = ref('')
 
+// Create-class dialog
+const showCreate = ref(false)
 const newName = ref('')
+const newDescription = ref('')
 const creating = ref(false)
 const createError = ref('')
 
@@ -30,15 +33,29 @@ async function load() {
   }
 }
 
+function openCreate() {
+  newName.value = ''
+  newDescription.value = ''
+  createError.value = ''
+  showCreate.value = true
+}
+
+function closeCreate() {
+  // Not while a request is in flight: the class may still be created after the
+  // dialog is gone, and the teacher would not see it appear.
+  if (creating.value) return
+  showCreate.value = false
+}
+
 async function onCreate() {
   const name = newName.value.trim()
   if (!name || creating.value) return
   creating.value = true
   createError.value = ''
   try {
-    const created = await createClass(name)
+    const created = await createClass(name, newDescription.value.trim())
     classes.value.unshift(created)
-    newName.value = ''
+    showCreate.value = false
   } catch (err) {
     createError.value = err instanceof Error ? err.message : '建立失敗'
   } finally {
@@ -82,22 +99,14 @@ function formatDate(iso: string): string {
 
     <main class="teacher-main">
       <header class="page-header">
-        <h1>我的班級</h1>
-        <p class="subtitle">建立班級後，把邀請碼給學生加入。你只看得到學生入班後的練習紀錄。</p>
-      </header>
-
-      <form class="create-row" @submit.prevent="onCreate">
-        <input
-          v-model="newName"
-          class="create-input"
-          placeholder="輸入班級名稱，例如「內外科護理 A 班」"
-          maxlength="100"
-        />
-        <button class="btn-primary" type="submit" :disabled="creating || !newName.trim()">
-          {{ creating ? '建立中…' : '建立班級' }}
+        <div>
+          <h1>我的班級</h1>
+          <p class="subtitle">建立班級後，把邀請碼給學生加入。你只看得到學生入班後的練習紀錄。</p>
+        </div>
+        <button class="btn-primary" data-testid="open-create" @click="openCreate">
+          ＋ 建立班級
         </button>
-      </form>
-      <p v-if="createError" class="inline-error">{{ createError }}</p>
+      </header>
 
       <div v-if="loadError" class="banner-error">
         {{ loadError }}
@@ -105,7 +114,7 @@ function formatDate(iso: string): string {
       </div>
 
       <p v-if="loading" class="muted">載入中…</p>
-      <p v-else-if="classes.length === 0" class="muted">還沒有班級。用上方欄位建立第一個。</p>
+      <p v-else-if="classes.length === 0" class="muted">還沒有班級。按「建立班級」建立第一個。</p>
 
       <ul v-else class="class-list">
         <li v-for="cls in classes" :key="cls.id" class="class-card">
@@ -115,6 +124,7 @@ function formatDate(iso: string): string {
             </router-link>
             <span class="member-badge">{{ cls.member_count }} 位學生</span>
           </div>
+          <p v-if="cls.description" class="class-description">{{ cls.description }}</p>
 
           <div class="invite-row">
             <span class="invite-label">邀請碼</span>
@@ -136,6 +146,63 @@ function formatDate(iso: string): string {
         </li>
       </ul>
     </main>
+
+    <!-- ===== Create-class dialog ===== -->
+    <div v-if="showCreate" class="modal-overlay" @click.self="closeCreate">
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-dialog-title"
+        data-testid="create-dialog"
+        @keydown.esc="closeCreate"
+      >
+        <h3 id="create-dialog-title">建立班級</h3>
+        <p class="modal-hint">建立後會產生邀請碼，學生輸入邀請碼即可加入。</p>
+        <form data-testid="create-form" @submit.prevent="onCreate">
+          <label class="modal-label" for="class-title">標題</label>
+          <input
+            id="class-title"
+            v-model="newName"
+            class="modal-input"
+            placeholder="例如「內外科護理 A 班」"
+            maxlength="100"
+            autofocus
+          />
+          <label class="modal-label" for="class-description">
+            描述 <span class="optional">（選填）</span>
+          </label>
+          <textarea
+            id="class-description"
+            v-model="newDescription"
+            class="modal-input modal-textarea"
+            placeholder="例如課程名稱、學期、實習組別"
+            maxlength="500"
+            rows="3"
+          />
+          <p v-if="createError" class="inline-error">{{ createError }}</p>
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn-ghost"
+              data-testid="cancel-create"
+              :disabled="creating"
+              @click="closeCreate"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              class="btn-primary"
+              data-testid="submit-create"
+              :disabled="creating || !newName.trim()"
+            >
+              {{ creating ? '建立中…' : '建立' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -149,6 +216,12 @@ function formatDate(iso: string): string {
   margin: 0 auto;
   padding: 0 20px 48px;
 }
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
 .page-header h1 {
   font-size: 24px;
   font-weight: 800;
@@ -159,25 +232,6 @@ function formatDate(iso: string): string {
   font-size: 14px;
   color: #64748b;
   margin: 0 0 20px;
-}
-.create-row {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 6px;
-}
-.create-input {
-  flex: 1;
-  font-size: 14px;
-  color: #1e293b;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 10px 14px;
-  outline: none;
-  transition: border-color 0.2s;
-}
-.create-input:focus {
-  border-color: #93c5fd;
 }
 .btn-primary {
   font-size: 14px;
@@ -226,6 +280,13 @@ function formatDate(iso: string): string {
 }
 .class-name:hover {
   color: #2563eb;
+}
+.class-description {
+  font-size: 14px;
+  color: #475569;
+  margin: 8px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .member-badge {
   font-size: 13px;
@@ -298,7 +359,74 @@ function formatDate(iso: string): string {
 .inline-error {
   font-size: 13px;
   color: #b91c1c;
-  margin: 0 0 12px;
+  margin: 10px 0 0;
+}
+/* Dialog — same look as the join-class dialog in StudentView. */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 20px;
+}
+.modal {
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  width: 100%;
+  max-width: 440px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.18);
+}
+.modal h3 {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--nurvo-text-primary);
+  margin: 0 0 4px;
+}
+.modal-hint {
+  font-size: 13px;
+  color: #64748b;
+  margin: 0 0 16px;
+}
+.modal-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  margin: 12px 0 5px;
+}
+.optional {
+  font-weight: 400;
+  color: #94a3b8;
+}
+.modal-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 14px;
+  font-family: inherit;
+  color: #1e293b;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 14px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.modal-input:focus {
+  border-color: #93c5fd;
+}
+.modal-textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
 }
 .banner-error {
   color: #b91c1c;
@@ -323,7 +451,7 @@ function formatDate(iso: string): string {
   cursor: pointer;
 }
 @media (max-width: 640px) {
-  .create-row {
+  .page-header {
     flex-direction: column;
   }
 }

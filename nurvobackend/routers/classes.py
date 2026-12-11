@@ -24,6 +24,7 @@ def _generate_invite_code() -> str:
 
 class _CreateClass(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
+    description: str | None = Field(None, max_length=500)
 
 
 class _JoinClass(BaseModel):
@@ -41,6 +42,7 @@ def _class_row(row: object) -> dict:
     return {
         "id": str(row["id"]),
         "name": row["name"],
+        "description": row["description"],
         "invite_code": row["invite_code"],
         "created_at": row["created_at"],
     }
@@ -52,6 +54,8 @@ async def create_class(
     current_user: dict = Depends(require_role("teacher")),
 ) -> dict:
     """Create a class owned by the calling teacher, with a fresh invite code."""
+    # Blank or whitespace-only is "no description": store NULL, not an empty string.
+    description = (body.description or "").strip() or None
     pool = get_pool()
     async with pool.acquire() as conn:
         # UNIQUE(invite_code) makes a collision a 23505; retry a few times. Two
@@ -61,12 +65,13 @@ async def create_class(
             try:
                 row = await conn.fetchrow(
                     """
-                    INSERT INTO public.classes (teacher_id, name, invite_code)
-                    VALUES ($1, $2, $3)
-                    RETURNING id, name, invite_code, created_at
+                    INSERT INTO public.classes (teacher_id, name, description, invite_code)
+                    VALUES ($1, $2, $3, $4)
+                    RETURNING id, name, description, invite_code, created_at
                     """,
                     uuid.UUID(current_user["id"]),
                     body.name.strip(),
+                    description,
                     _generate_invite_code(),
                 )
                 return _class_row(row)
@@ -84,7 +89,7 @@ async def list_classes(current_user: dict = Depends(require_role("teacher"))) ->
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            SELECT c.id, c.name, c.invite_code, c.created_at,
+            SELECT c.id, c.name, c.description, c.invite_code, c.created_at,
                    count(cm.user_id) AS member_count
             FROM public.classes c
             LEFT JOIN public.class_members cm ON cm.class_id = c.id
@@ -111,7 +116,7 @@ async def reset_invite(
                     """
                     UPDATE public.classes SET invite_code = $1
                     WHERE id = $2 AND teacher_id = $3
-                    RETURNING id, name, invite_code, created_at
+                    RETURNING id, name, description, invite_code, created_at
                     """,
                     _generate_invite_code(),
                     class_id,
