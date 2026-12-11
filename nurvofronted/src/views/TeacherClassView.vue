@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import NavBar from '@/components/shared/NavBar.vue'
@@ -7,6 +7,7 @@ import {
   assignmentCompletion,
   classRoster,
   createAssignment,
+  exportClass,
   listAssignments,
   sessionTranscript,
   studentSessions,
@@ -16,6 +17,7 @@ import type {
   AssignmentCompletion,
   ChatMessage,
   ClassRosterEntry,
+  ExportKind,
   ScenarioDifficulty,
   SessionSummary,
 } from '@/types/game'
@@ -37,6 +39,38 @@ const sessionsLoading = ref<string | null>(null)
 const expandedSession = ref<string | null>(null)
 const transcriptBySession = ref<Record<string, ChatMessage[]>>({})
 const transcriptLoading = ref<string | null>(null)
+
+// --- Export ---
+const exportKind = ref<ExportKind>('gradebook')
+const selectedSessions = ref<string[]>([])
+const hideAi = ref(false)
+const exporting = ref(false)
+const exportError = ref('')
+
+const EXPORT_FILE: Record<ExportKind, { name: string; ext: string }> = {
+  gradebook: { name: '成績總表', ext: 'xlsx' },
+  transcripts: { name: '對話逐字稿與護理紀錄', ext: 'docx' },
+  handbook: { name: '專家手冊', ext: 'docx' },
+}
+
+// The gradebook covers the whole class when nothing is ticked; a Word export is one
+// long block per session, so it has to be asked for session by session.
+const needsSelection = computed(() => exportKind.value !== 'gradebook')
+const canExport = computed(
+  () => !exporting.value && (!needsSelection.value || selectedSessions.value.length > 0),
+)
+const exportHint = computed(() => {
+  const count = selectedSessions.value.length
+  if (count > 0) return `已勾選 ${count} 場，只匯出這些場次。`
+  return needsSelection.value
+    ? '請先展開學生，勾選要匯出的練習場次。'
+    : '未勾選場次時，匯出全班的成績。'
+})
+
+// A refusal describes the request that was just made; once that changes it is stale.
+watch([exportKind, selectedSessions], () => {
+  exportError.value = ''
+})
 
 // --- Assignments tab ---
 const assignments = ref<Assignment[]>([])
@@ -172,6 +206,47 @@ async function toggleSession(sessionId: string) {
   }
 }
 
+function allSelected(studentId: string): boolean {
+  const ids = (sessionsByStudent.value[studentId] ?? []).map((s) => s.id)
+  return ids.length > 0 && ids.every((id) => selectedSessions.value.includes(id))
+}
+
+function toggleAllSessions(studentId: string) {
+  const ids = (sessionsByStudent.value[studentId] ?? []).map((s) => s.id)
+  const rest = selectedSessions.value.filter((id) => !ids.includes(id))
+  selectedSessions.value = allSelected(studentId) ? rest : [...rest, ...ids]
+}
+
+async function onExport() {
+  if (!canExport.value) return
+  const kind = exportKind.value
+  const blind = kind === 'handbook' && hideAi.value
+  exporting.value = true
+  exportError.value = ''
+  try {
+    const blob = await exportClass(classId, kind, selectedSessions.value, blind)
+    const { name, ext } = EXPORT_FILE[kind]
+    // sv-SE formats a date as YYYY-MM-DD, in the browser's own time zone.
+    const day = new Date().toLocaleDateString('sv-SE')
+    saveBlob(blob, `${name}${blind ? '_盲測版' : ''}_${day}.${ext}`)
+  } catch (err) {
+    exportError.value = err instanceof Error ? err.message : '匯出失敗'
+  } finally {
+    exporting.value = false
+  }
+}
+
+/** Hand a file to the browser's download bar. */
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  // Not straight away: some browsers start reading the blob only after this tick.
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 function senderLabel(sender: string): string {
   if (sender === 'nurse') return '護理師'
   if (sender === 'patient') return '病患'
@@ -212,6 +287,51 @@ function isOverdue(iso: string | null): boolean {
       <section v-show="activeTab === 'students'">
         <p class="subtitle">只顯示學生加入班級後完成的練習。</p>
 
+        <div v-if="!loading && roster.length > 0" class="export-bar">
+          <div class="export-row">
+            <label class="export-label" for="export-kind">匯出</label>
+            <select
+              id="export-kind"
+              v-model="exportKind"
+              class="field field-select"
+              data-testid="export-kind"
+            >
+              <option value="gradebook">成績總表（Excel）</option>
+              <option value="transcripts">對話逐字稿＋護理紀錄（Word）</option>
+              <option value="handbook">專家手冊（Word）</option>
+            </select>
+            <label v-if="exportKind === 'handbook'" class="export-check">
+              <input v-model="hideAi" type="checkbox" data-testid="hide-ai" />
+              隱藏 AI 評分（盲測版）
+            </label>
+            <button
+              class="btn-primary"
+              type="button"
+              data-testid="export-download"
+              aria-describedby="export-hint"
+              :disabled="!canExport"
+              @click="onExport"
+            >
+              {{ exporting ? '產生中…' : '下載' }}
+            </button>
+          </div>
+          <p class="hint">
+            <span id="export-hint" data-testid="export-hint">{{ exportHint }}</span>
+            <button
+              v-if="selectedSessions.length > 0"
+              class="link-btn"
+              type="button"
+              data-testid="clear-selection"
+              @click="selectedSessions = []"
+            >
+              清除勾選
+            </button>
+          </p>
+          <p v-if="exportError" class="inline-error" role="alert" data-testid="export-error">
+            {{ exportError }}
+          </p>
+        </div>
+
         <div v-if="loadError" class="banner-error">
           {{ loadError }}
           <button class="banner-retry" @click="load">重試</button>
@@ -239,37 +359,59 @@ function isOverdue(iso: string | null): boolean {
                 入班後尚無完成的練習。
               </p>
 
-              <ul v-else class="session-list">
-                <li v-for="s in sessionsByStudent[student.id]" :key="s.id" class="session">
-                  <button class="session-head" @click="toggleSession(s.id)">
-                    <span class="score-pill">{{ s.overall_score }}</span>
-                    <span class="session-label">{{ s.level_label }}</span>
-                    <span class="session-date">{{ formatDate(s.completed_at) }}</span>
-                    <span class="chevron">{{ expandedSession === s.id ? '▲' : '▼' }}</span>
-                  </button>
+              <template v-else>
+                <button
+                  class="link-btn select-all"
+                  type="button"
+                  :data-testid="`select-all-${student.id}`"
+                  @click="toggleAllSessions(student.id)"
+                >
+                  {{ allSelected(student.id) ? '取消全選' : '全選此學生' }}
+                </button>
+                <ul class="session-list">
+                  <li v-for="s in sessionsByStudent[student.id]" :key="s.id" class="session">
+                    <!-- The checkbox sits beside the row's button, not inside it: a control
+                         nested in a button can't be reached by keyboard or screen reader. -->
+                    <div class="session-row">
+                      <input
+                        v-model="selectedSessions"
+                        type="checkbox"
+                        class="session-check"
+                        :value="s.id"
+                        :data-testid="`select-session-${s.id}`"
+                        :aria-label="`勾選 ${formatDate(s.completed_at)} 的練習以匯出`"
+                      />
+                      <button class="session-head" @click="toggleSession(s.id)">
+                        <span class="score-pill">{{ s.overall_score }}</span>
+                        <span class="session-label">{{ s.level_label }}</span>
+                        <span class="session-date">{{ formatDate(s.completed_at) }}</span>
+                        <span class="chevron">{{ expandedSession === s.id ? '▲' : '▼' }}</span>
+                      </button>
+                    </div>
 
-                  <div v-if="expandedSession === s.id" class="transcript">
-                    <p v-if="transcriptLoading === s.id" class="muted-sm">載入對話中…</p>
-                    <p
-                      v-else-if="(transcriptBySession[s.id] ?? []).length === 0"
-                      class="muted-sm"
-                    >
-                      沒有對話紀錄。
-                    </p>
-                    <div v-else class="messages">
-                      <div
-                        v-for="(m, i) in transcriptBySession[s.id]"
-                        :key="m.id ?? i"
-                        class="message"
-                        :class="{ 'is-nurse': m.sender === 'nurse' }"
+                    <div v-if="expandedSession === s.id" class="transcript">
+                      <p v-if="transcriptLoading === s.id" class="muted-sm">載入對話中…</p>
+                      <p
+                        v-else-if="(transcriptBySession[s.id] ?? []).length === 0"
+                        class="muted-sm"
                       >
-                        <span class="msg-sender">{{ senderLabel(m.sender) }}</span>
-                        <span class="msg-content">{{ m.content }}</span>
+                        沒有對話紀錄。
+                      </p>
+                      <div v-else class="messages">
+                        <div
+                          v-for="(m, i) in transcriptBySession[s.id]"
+                          :key="m.id ?? i"
+                          class="message"
+                          :class="{ 'is-nurse': m.sender === 'nurse' }"
+                        >
+                          <span class="msg-sender">{{ senderLabel(m.sender) }}</span>
+                          <span class="msg-content">{{ m.content }}</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </li>
-              </ul>
+                  </li>
+                </ul>
+              </template>
             </div>
           </li>
         </ul>
@@ -448,15 +590,67 @@ function isOverdue(iso: string | null): boolean {
   border-radius: 10px;
   overflow: hidden;
 }
+.session-row {
+  display: flex;
+  align-items: center;
+  background: #f8fafc;
+}
+.session-check {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0 0 0 14px;
+  cursor: pointer;
+}
 .session-head {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #f8fafc;
+  background: none;
   border: none;
   padding: 10px 14px;
   cursor: pointer;
+}
+.export-bar {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.export-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e293b;
+}
+.export-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #475569;
+  cursor: pointer;
+}
+.link-btn {
+  font-size: 13px;
+  color: #2563eb;
+  background: none;
+  border: none;
+  padding: 0;
+  margin-left: 8px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.link-btn.select-all {
+  margin: 0 0 8px;
 }
 .score-pill {
   font-size: 14px;

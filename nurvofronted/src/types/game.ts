@@ -41,6 +41,9 @@ export interface ClassRosterEntry {
   completed_count: number
 }
 
+/** What a teacher can download for a class. */
+export type ExportKind = 'gradebook' | 'transcripts' | 'handbook'
+
 /** A completed session in a history or roster-drilldown list. */
 export interface SessionSummary {
   id: string

@@ -4,6 +4,7 @@ import type {
   AssignmentCompletion,
   ChatMessage,
   ClassRosterEntry,
+  ExportKind,
   HistoryDetail,
   HistoryItem,
   LatestRecord,
@@ -428,6 +429,39 @@ export async function myAssignments(): Promise<StudentAssignment[]> {
 
 export async function classLeaderboard(classId: string): Promise<Leaderboard> {
   return request<Leaderboard>(`/classes/${classId}/leaderboard`)
+}
+
+/**
+ * Download a class export as a file. Separate from `request()` because that helper
+ * always parses the body as JSON, and this one comes back as a Word/Excel file.
+ * No retry: building the file is the expensive part, and the teacher can press again.
+ */
+export async function exportClass(
+  classId: string,
+  kind: ExportKind,
+  sessionIds: string[],
+  hideAi: boolean,
+): Promise<Blob> {
+  const token = localStorage.getItem('nurvo_token')
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}/classes/${classId}/export`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ kind, session_ids: sessionIds, hide_ai: hideAi }),
+    })
+  } catch {
+    throw new Error('無法連線至伺服器，請檢查網路連線')
+  }
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : null
+    throw new Error(detail ?? getErrorMessage(response.status))
+  }
+  return response.blob()
 }
 
 // --- Sessions (own history + transcript) ---

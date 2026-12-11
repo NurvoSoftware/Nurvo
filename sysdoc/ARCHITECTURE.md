@@ -8,6 +8,43 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-12-12 — Class exports are built per request, in memory, from one class-scoped route
+
+**Context:** Teachers need a gradebook and transcripts; the study needs the researcher's expert
+validity handbook (Word, 1208 layout) generated from real sessions instead of assembled by hand.
+
+**Decision:** One route, `POST /api/classes/{id}/export`, takes a `kind` and the ticked session
+ids and returns the file. `services/export_data.py` runs a single query that applies the same
+rule as the roster views (member of this class, completed, created at or after `joined_at`); if
+any requested id falls outside it the whole request is a 404. The builders (`python-docx`,
+`openpyxl`) are pure functions from that data to bytes, run via `asyncio.to_thread`. The handbook
+layout is a port of the researcher's own generator script, so its fixed text lives in
+`handbook_export.py`. Word exports are capped at 30 sessions per request.
+
+**Alternatives considered:**
+- Per-session export routes zipped by the client — rejected: the handbook is one document, and
+  authorising N requests separately invites a partial result.
+- Trimming invisible ids and exporting the rest — rejected: the response would reveal which ids
+  exist, and an expert handbook silently missing a case is worse than an error.
+- CSV gradebook, no new dependency — rejected: Chinese CSV opens garbled in Excel without a BOM
+  dance, and string cells need to be typed as text to stop formula injection anyway.
+- A background job with a download link — rejected for now: nothing here takes long enough.
+
+**Consequences:**
+- Two new backend dependencies; the backend will not import without them.
+- A document lives wholly in memory while it is built; the cap bounds that for Word. The
+  gradebook is bounded only by class size, and its query is the shared one — it loads each
+  session's transcript and record even though the sheet does not use them.
+- Stored text is cleaned of characters XML cannot carry before it is written; otherwise one
+  pasted control character made a session unexportable (both libraries raise on them).
+- The handbook orders cases by session id, not by the query's name order, so 受測者 A/B/C cannot
+  be read back off a roster. The researcher cannot choose the case order.
+- The handbook's wording is duplicated from the researcher's script. If the rubric text changes
+  there, `_PART_A_ROWS` and the cover letter must be changed here by hand.
+- Revisit if: classes grow to thousands of sessions (narrow the gradebook query, then stream or
+  queue it), the study wants to pick the case order, or admins
+  need an export screen (the route already allows them; only the teacher page has the UI).
+
 ## 2026-12-09 — Scoring replaced by the researcher's ISBAR + Jefferson empathy rubric
 
 **Context:** A nursing researcher is validating the AI scorer against clinical experts

@@ -117,7 +117,14 @@ psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/001_add_users_role.sql
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/002_add_classes.sql
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/003_add_assignments.sql
 psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/004_isbar_jse.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/005_add_class_description.sql
 ```
+
+> **An existing Docker dev database needs this too.** `infra/db-init/` only runs on an empty
+> volume, so a volume created before a migration was added never gets it. Either reset
+> (`down -v`, losing local data) or apply the file to the running container:
+> `docker exec -i nurvo-db psql -U nurvo -d nurvo -v ON_ERROR_STOP=1 < nurvobackend/migrations/005_add_class_description.sql`
+> Without `005`, creating or listing a class fails (`column "description" does not exist`).
 
 > `004` (ISBAR/JSE scoring) assumes `infra/db-init/04-sbar-analysis.sql` has run — the score
 > INSERT still lists `sbar_analysis`. A database missing it fails every persist (logged, but
@@ -168,6 +175,11 @@ for f in tests/integration/test_*.py; do PYTHONPATH=. python "$f"; done
 
 cd nurvofronted && npm run test:unit   # frontend Vitest
 ```
+
+> Class exports need `python-docx` and `openpyxl` (in `requirements.txt` since the export
+> feature). An environment built before that must `pip install -r requirements.txt` again, or
+> the backend fails at import (`routers/classes.py` loads the builders) and
+> `tests/test_export_builders.py` cannot run.
 
 > Known failure: `src/__tests__/LevelSelectView.spec.ts` collects **0 tests** and errors on
 > Windows with `Received 'file:///Nurvo_logo.png'`. Components referencing that public asset

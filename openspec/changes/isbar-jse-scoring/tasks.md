@@ -26,9 +26,11 @@
 - [x] 5.3 Cookbook steps 4–5 text.
 
 ## 6. Expert handbook export
-- [ ] 6.1 Tests: authorisation (teacher own class post-join, admin any, others 404); document contents; hide-AI option.
-- [ ] 6.2 `services/handbook_export.py` (python-docx, 1208 layout) + route.
-- [ ] 6.3 TeacherClassView: select sessions, hide-AI toggle, download.
+- [x] 6.1 Tests: authorisation (teacher own class post-join, admin any, others 404); document contents; hide-AI option.
+- [x] 6.2 `services/handbook_export.py` (python-docx, 1208 layout) + route.
+  Also `services/gradebook_export.py` (openpyxl) and a transcripts document — the export is a
+  dropdown of three kinds on one route, `POST /classes/{id}/export`.
+- [x] 6.3 TeacherClassView: select sessions, hide-AI toggle, download.
 
 ## 7. Home page
 - [ ] 7.1 HomeView theory/ISBAR section.

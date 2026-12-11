@@ -23,6 +23,7 @@ Docker Compose stack.
 | Auth/role deps | `get_current_user` (JWT → DB lookup) and `require_role(*roles)` — the only authorization primitive | `nurvobackend/routers/deps.py` |
 | Admin router | List users, assign roles; `require_role("admin")` | `nurvobackend/routers/admin.py` |
 | Classes router | Teachers create classes + invite codes + assignments; students join; teacher score/completion views and the anonymized leaderboard, all bounded by `joined_at` | `nurvobackend/routers/classes.py` |
+| Class exports | `POST /api/classes/{id}/export` — a teacher (own class) or admin downloads the class's sessions as a gradebook (.xlsx, openpyxl), transcripts + nurse's record (.docx), or the researcher's expert validity handbook (.docx, python-docx; players anonymised as 受測者 A/B/…, optional blind version). Same `joined_at` boundary; a request naming a session outside it is refused whole (404). Built in memory per request | `nurvobackend/services/export_data.py`, `gradebook_export.py`, `handbook_export.py` |
 | Assignments router | A student's assigned homework across their classes, with own progress | `nurvobackend/routers/assignments.py` |
 | Sessions router | A user's own game history and per-session transcripts (owner or teacher of owner) | `nurvobackend/routers/sessions.py` |
 | Migrations | Numbered plain SQL, applied by hand (no ORM, so no Alembic) | `nurvobackend/migrations/` |
