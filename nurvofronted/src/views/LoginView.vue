@@ -9,6 +9,7 @@ const authStore = useAuthStore()
 
 const email = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const errorMsg = ref('')
 const loading = ref(false)
 
@@ -86,14 +87,48 @@ async function handleEmailLogin() {
           </div>
           <div class="field">
             <label for="password">密碼</label>
-            <input
-              id="password"
-              v-model="password"
-              type="password"
-              placeholder="請輸入密碼"
-              autocomplete="current-password"
-              :disabled="loading"
-            />
+            <div class="password-wrap">
+              <input
+                id="password"
+                v-model="password"
+                :type="showPassword ? 'text' : 'password'"
+                placeholder="請輸入密碼"
+                autocomplete="current-password"
+                :disabled="loading"
+              />
+              <!-- type="button": a bare <button> inside a form submits it. -->
+              <button
+                type="button"
+                class="toggle-password"
+                data-testid="toggle-password"
+                :aria-label="showPassword ? '隱藏密碼' : '顯示密碼'"
+                :aria-pressed="showPassword"
+                @click="showPassword = !showPassword"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <template v-if="showPassword">
+                    <path d="M3 3l18 18" />
+                    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+                    <path d="M9.4 5.2A9.7 9.7 0 0 1 12 5c6 0 9.5 7 9.5 7a15.6 15.6 0 0 1-3.1 3.9" />
+                    <path d="M6.3 6.3A15.4 15.4 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 4.2-1" />
+                  </template>
+                  <template v-else>
+                    <path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </template>
+                </svg>
+              </button>
+            </div>
           </div>
 
           <p v-if="errorMsg" class="error-msg">{{ errorMsg }}</p>
@@ -266,6 +301,39 @@ async function handleEmailLogin() {
 .field input:disabled {
   background: #f8fafc;
   color: #94a3b8;
+}
+
+.password-wrap {
+  position: relative;
+  display: flex;
+}
+.password-wrap input {
+  flex: 1;
+  min-width: 0;
+  padding-right: 44px;
+}
+.toggle-password {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 10px;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.toggle-password:hover {
+  color: #475569;
+}
+.toggle-password:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: -2px;
 }
 
 .error-msg {
