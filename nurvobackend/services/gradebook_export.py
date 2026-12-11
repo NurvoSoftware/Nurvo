@@ -6,7 +6,13 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from services.export_data import DIFFICULTY_LABEL, ExportSession, completed_local, is_new_format
+from services.export_data import (
+    DIFFICULTY_LABEL,
+    ExportSession,
+    clean_text,
+    completed_local,
+    is_new_format,
+)
 
 _ISBAR_KEYS = ("I", "S", "B", "A", "R")
 _JSE_COLUMNS = (
@@ -62,13 +68,16 @@ def build_gradebook(sessions: list[ExportSession]) -> bytes:
         cell.alignment = Alignment(horizontal="center", vertical="center")
     ws.freeze_panes = "A2"
 
-    for session in sessions:
-        ws.append(_row(session))
-        for cell in ws[ws.max_row]:
-            # openpyxl turns any string starting with "=" into a formula. Names and
-            # scenario titles are not ours to trust, so pin every string as text.
-            if isinstance(cell.value, str):
-                cell.data_type = "s"
+    # Cell by cell rather than ws.append() + ws[ws.max_row]: looking a row up that way
+    # rescans every cell written so far, which makes a large class quadratic.
+    for r, session in enumerate(sessions, start=2):
+        for c, value in enumerate(_row(session), start=1):
+            if isinstance(value, str):
+                # openpyxl turns any string starting with "=" into a formula. Names and
+                # scenario titles are not ours to trust, so pin every string as text.
+                ws.cell(row=r, column=c, value=clean_text(value)).data_type = "s"
+            else:
+                ws.cell(row=r, column=c, value=value)
 
     for index, header in enumerate(_HEADERS, start=1):
         ws.column_dimensions[get_column_letter(index)].width = _WIDTHS.get(header, 12)

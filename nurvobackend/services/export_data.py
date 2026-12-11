@@ -4,6 +4,7 @@ One query decides visibility, so the three builders (handbook, transcripts, grad
 never see a session the caller should not have.
 """
 
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, TypedDict
@@ -44,6 +45,16 @@ def is_new_format(session: ExportSession) -> bool:
     return bool(session["isbar_evaluation"]) and bool(session["jse_evaluation"])
 
 
+# Characters XML cannot carry. Both .docx and .xlsx are XML underneath, and both libraries
+# raise on these rather than drop them — so one stray character pasted into a record or
+# emitted by the LLM would make that session impossible to export.
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def clean_text(value: str) -> str:
+    return _NOT_XML.sub("", value)
+
+
 def student_label(session: ExportSession) -> str:
     return session["student_name"] or session["student_email"]
 
@@ -68,7 +79,9 @@ async def fetch_export_sessions(
     wanted = list(dict.fromkeys(session_ids))  # de-duplicated, order kept
     rows = await conn.fetch(
         """
-        SELECT gs.id, gs.difficulty, gs.completed_at, gs.chat_messages, gs.patient_record,
+        SELECT gs.id, gs.difficulty, gs.chat_messages, gs.patient_record,
+               -- Nullable in the schema; a row without it must not sink the whole export.
+               COALESCE(gs.completed_at, gs.created_at) AS completed_at,
                u.id AS student_id, u.name AS student_name, u.email AS student_email,
                sc.id AS scenario_id, sc.patient_name, sc.patient_age, sc.patient_gender,
                sc.patient_diagnosis, sc.patient_medications, sc.patient_medical_history,

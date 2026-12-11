@@ -5,8 +5,11 @@ own generator script (「把給期閎的 AI 評分 System Prompt 以及專家審
 generated handbook matches the one the experts were shown. What changes per export is
 Part B: one block per session instead of the three hand-written cases.
 
-Not anonymised by this module: the nurse's record is quoted verbatim, so a student who
-typed their own name into it will appear by name. That is the study's requirement.
+What the handbook anonymises is the account: no student name or email, players labelled
+受測者 A, B, …, and cases ordered by session id so the labels cannot be matched against a
+roster. What it does not touch is what the student wrote or said: the record, the dialogue
+and the AI's quotes from them are verbatim, so a student who introduced themselves by their
+real name will appear by name. Verbatim text is the study's requirement.
 """
 
 import io
@@ -19,7 +22,13 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches, Pt, RGBColor
 
-from services.export_data import DIFFICULTY_LABEL, ExportSession, completed_local, student_label
+from services.export_data import (
+    DIFFICULTY_LABEL,
+    ExportSession,
+    clean_text,
+    completed_local,
+    student_label,
+)
 
 _NAVY = (0x1F, 0x4E, 0x79)
 _FULL_WIDTH = Inches(6.67)
@@ -79,7 +88,7 @@ def _run(
     italic: bool = False,
     color: tuple[int, int, int] | None = None,
 ) -> Any:
-    run = paragraph.add_run(text)
+    run = paragraph.add_run(clean_text(text))
     run.bold = bold
     run.italic = italic
     run.font.size = Pt(size)
@@ -235,12 +244,22 @@ def _join(items: list[str]) -> str:
     return "、".join(i for i in items if i) or "無"
 
 
+def _gender(stored: str | None) -> str:
+    """男性 / 女性, or nothing. The scenario model accepts 男, 男性, male, m, … from the LLM."""
+    value = (stored or "").strip().lower()
+    if value in {"男", "男性", "male", "m"}:
+        return "男性"
+    if value in {"女", "女性", "female", "f"}:
+        return "女性"
+    return ""
+
+
 def _patient_line(session: ExportSession) -> str:
     """「病患：陳志明，68 歲男性，7B 病房 12-2 床｜診斷：…」— as much of it as is known."""
     context = session["clinical_context"] or {}
     who = session["patient_name"] or "（未知）"
     if session["patient_age"] is not None:
-        who += f"，{session['patient_age']} 歲{session['patient_gender'] or ''}性"
+        who += f"，{session['patient_age']} 歲{_gender(session['patient_gender'])}"
     if context.get("ward") and context.get("bed"):
         who += f"，{context['ward']} 病房 {context['bed']} 床"
     diagnosis = session["patient_diagnosis"] or "（未知）"
@@ -349,16 +368,25 @@ def _dialogue_block(doc: Any, session: ExportSession) -> None:
 
 def _record_block(doc: Any, session: ExportSession) -> None:
     record = (session["patient_record"] or "").strip()
-    # Verbatim, one paragraph per line the student typed.
-    lines = [("", line, _NAVY) for line in record.split("\n")] if record else [("", "（無紀錄）", _NAVY)]
+    # Verbatim, one paragraph per line the student typed. Not splitlines(): that also
+    # breaks on form feeds and other characters nobody meant as a new line.
+    typed = [line.rstrip("\r") for line in record.split("\n")]
+    lines = [("", line, _NAVY) for line in typed] if record else [("", "（無紀錄）", _NAVY)]
     _boxed_lines(doc, lines, "FFFDF7", "E2D4B7")
 
 
-def _ai_reason(item: dict[str, Any], quote_keys: tuple[str, ...]) -> str:
+# (label, field, how many to show). For empathy one quote of each kind: a low score is
+# explained by the negative quote, which two positives would otherwise crowd out.
+_ISBAR_QUOTES = (("引述", "evidence_quotes", 2),)
+_JSE_QUOTES = (("正向", "positive_quotes", 1), ("待改進", "negative_quotes", 1))
+
+
+def _ai_reason(item: dict[str, Any], quote_kinds: tuple[tuple[str, str, int], ...]) -> str:
     reason = item.get("feedback", "")
-    quotes = [q for key in quote_keys for q in (item.get(key) or [])][:2]
-    if quotes:
-        reason += "\n引述：" + "".join(f"「{q}」" for q in quotes)
+    for label, field, limit in quote_kinds:
+        quotes = (item.get(field) or [])[:limit]
+        if quotes:
+            reason += f"\n{label}：" + "".join(f"「{q}」" for q in quotes)
     return reason
 
 
@@ -367,12 +395,12 @@ def _score_rows(session: ExportSession) -> list[tuple[str, str, str]]:
     isbar = session["isbar_evaluation"] or {}
     jse = session["jse_evaluation"] or {}
     rows = [
-        (label, f"{isbar[key]['score']} 分", _ai_reason(isbar[key], ("evidence_quotes",)))
+        (label, f"{isbar[key]['score']} 分", _ai_reason(isbar[key], _ISBAR_QUOTES))
         for key, label in _ISBAR_ROWS
     ]
     rows.append(("ISBAR 總分 (100)", f"{sum(isbar[k]['score'] for k, _ in _ISBAR_ROWS)} 分", "—"))
     rows += [
-        (label, f"{jse[key]['score']} 分", _ai_reason(jse[key], ("positive_quotes", "negative_quotes")))
+        (label, f"{jse[key]['score']} 分", _ai_reason(jse[key], _JSE_QUOTES))
         for key, label in _JSE_ROWS
     ]
     rows.append(("JSE 總分 (3-15)", f"{sum(jse[k]['score'] for k, _ in _JSE_ROWS)} 分", "—"))
@@ -456,12 +484,7 @@ def _to_bytes(doc: Any) -> bytes:
 # ── Public builders ───────────────────────────────────────────────────────────
 
 
-def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> bytes:
-    """The expert validity handbook. Every session must be ISBAR/JSE-scored."""
-    count = len(sessions)
-    case_range = "Case #1" if count == 1 else f"Case #1 至 Case #{count}"
-    doc = _new_document("AI 臨床溝通與交班評分系統（Nurvo 護理溝通系統）｜專家效度審查手冊（ISBAR 版）")
-
+def _cover(doc: Any, count: int) -> None:
     _banner(
         doc,
         "AI 臨床溝通與交班評分系統（Nurvo 護理溝通系統）",
@@ -480,7 +503,8 @@ def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> b
     )
     _paragraph(doc, space_after=3)
 
-    # Expert details
+
+def _expert_details(doc: Any) -> None:
     info = doc.add_table(rows=2, cols=4)
     info.alignment = WD_TABLE_ALIGNMENT.CENTER
     _borders(info)
@@ -498,7 +522,9 @@ def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> b
             if info_text[r][c]:
                 _run(cell.paragraphs[0], info_text[r][c], size=10, bold=is_label)
 
-    # Part A — rubric CVI table
+
+def _part_a(doc: Any) -> None:
+    """The rubric, for the expert to rate each criterion 1–4 (content validity)."""
     _section_header(
         doc,
         "第壹部分：AI 評分規準與理論對應檢核表（Part A – CVI 內容效度審查）",
@@ -540,9 +566,11 @@ def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> b
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 _run(p, "☐", size=11)
 
-    doc.add_page_break()
 
-    # Part B — one block per session
+def _part_b(doc: Any, sessions: list[ExportSession], hide_ai: bool) -> None:
+    """One block per session: the facts, the dialogue, the record, and the score table."""
+    count = len(sessions)
+    case_range = "Case #1" if count == 1 else f"Case #1 至 Case #{count}"
     _section_header(
         doc,
         "第貳部分：模擬測試個案與專家盲測評分表（Part B – 評分一致性驗證）",
@@ -574,8 +602,8 @@ def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> b
             _run(p, "AI 捏造資訊警示：", size=8.8, bold=True, color=(0xB9, 0x1C, 0x1C))
             _run(p, "；".join(flags), size=8.8)
 
-    # Part C — qualitative feedback
-    doc.add_page_break()
+
+def _part_c(doc: Any, count: int) -> None:
     _section_header(
         doc,
         "第參部分：整體質性回饋與系統改良建議（Part C）",
@@ -597,6 +625,8 @@ def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> b
         p2.paragraph_format.line_spacing = 1.3
         _run(p2, body, size=10)
 
+
+def _closing(doc: Any) -> None:
     _paragraph(doc, space_after=8)
     signature = doc.add_table(rows=1, cols=2)
     signature.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -624,6 +654,22 @@ def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> b
         align=WD_ALIGN_PARAGRAPH.CENTER,
         space_before=12,
     )
+
+
+def build_handbook(sessions: list[ExportSession], *, hide_ai: bool = False) -> bytes:
+    """The expert validity handbook. Every session must be ISBAR/JSE-scored."""
+    # The caller's order is by student name; a session id says nothing about who played.
+    sessions = sorted(sessions, key=lambda s: str(s["session_id"]))
+    doc = _new_document("AI 臨床溝通與交班評分系統（Nurvo 護理溝通系統）｜專家效度審查手冊（ISBAR 版）")
+
+    _cover(doc, len(sessions))
+    _expert_details(doc)
+    _part_a(doc)
+    doc.add_page_break()
+    _part_b(doc, sessions, hide_ai)
+    doc.add_page_break()
+    _part_c(doc, len(sessions))
+    _closing(doc)
     return _to_bytes(doc)
 
 

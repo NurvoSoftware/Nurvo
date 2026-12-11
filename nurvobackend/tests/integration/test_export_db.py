@@ -134,6 +134,28 @@ class ExportDbTest(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(ctx.exception.status_code, 404)
 
+    async def test_session_of_a_student_outside_the_class_is_404(self) -> None:
+        outsider = await self._user("student")
+        sid = str(uuid.uuid4())
+        await persist.save_completed_session(_make_session(sid, outsider["id"]), _isbar_score(sid))
+
+        with self.assertRaises(HTTPException) as ctx:
+            await classes.export_class(
+                self.class_id, self._req("transcripts", self.new, uuid.UUID(sid)), self.teacher
+            )
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    async def test_admin_is_held_to_the_same_joined_at_boundary(self) -> None:
+        with self.assertRaises(HTTPException) as ctx:
+            await classes.export_class(self.class_id, self._req("transcripts", self.before), self.admin)
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    async def test_a_session_named_twice_is_exported_once(self) -> None:
+        response = await classes.export_class(
+            self.class_id, self._req("gradebook", self.new, self.new), self.teacher
+        )
+        self.assertEqual(load_workbook(io.BytesIO(response.body)).active.max_row, 2)
+
     async def test_unknown_session_is_404(self) -> None:
         with self.assertRaises(HTTPException) as ctx:
             await classes.export_class(self.class_id, self._req("transcripts", uuid.uuid4()), self.teacher)
@@ -158,6 +180,17 @@ class ExportDbTest(unittest.IsolatedAsyncioTestCase):
                 self.class_id, self._req("handbook", self.new, self.legacy), self.teacher
             )
         self.assertEqual(ctx.exception.status_code, 400)
+        # Says which one, so the teacher does not have to find it by trial and error.
+        self.assertIn("測試student", ctx.exception.detail)
+
+    async def test_a_session_with_no_completion_time_still_exports(self) -> None:
+        # The column is nullable; one such row must not take the class gradebook down.
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE public.game_sessions SET completed_at = NULL WHERE id = $1", self.new
+            )
+        response = await classes.export_class(self.class_id, self._req("gradebook"), self.teacher)
+        self.assertEqual(load_workbook(io.BytesIO(response.body)).active.max_row, 3)
 
     async def test_transcripts_accept_a_legacy_session(self) -> None:
         response = await classes.export_class(

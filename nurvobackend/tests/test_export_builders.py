@@ -151,6 +151,46 @@ class HandbookTest(unittest.TestCase):
         self.assertIn("3 份模擬測試個案", text)
         self.assertIn("Case #3", text)
 
+    def test_patient_gender_reads_naturally_however_it_was_stored(self) -> None:
+        # The scenario model accepts all of these spellings from the LLM.
+        for stored, shown in (("男", "68 歲男性，"), ("男性", "68 歲男性，"), ("female", "68 歲女性，"), (None, "68 歲，")):
+            text = _text(build_handbook([_session(patient_gender=stored)]))
+            self.assertIn(f"陳志明，{shown}7B 病房", text, stored)
+
+    def test_a_low_empathy_score_shows_the_quote_that_cost_the_marks(self) -> None:
+        jse = dict(_session()["jse_evaluation"])
+        jse["standing_in_shoes"] = {
+            "score": 2,
+            "feedback": "設身處地的理由",
+            "positive_quotes": ["正向一", "正向二", "正向三"],
+            "negative_quotes": ["你先不要吵"],
+        }
+        table = _score_tables(build_handbook([_session(jse_evaluation=jse)]))[0]
+        reason = next(r.cells[3].text for r in table.rows if r.cells[0].text.startswith("JSE 設身處地"))
+        self.assertIn("正向一", reason)
+        self.assertIn("你先不要吵", reason)
+
+    def test_case_order_does_not_follow_the_roster(self) -> None:
+        # The export query sorts by student name. If cases kept that order, anyone
+        # holding the roster could read 受測者 A, B, C straight back into names.
+        sessions = [
+            _session(session_id="bbbb", student_id="stu-1", student_name="王小美", patient_record="紀錄甲"),
+            _session(session_id="aaaa", student_id="stu-2", student_name="林大同", patient_record="紀錄乙"),
+        ]
+        text = _text(build_handbook(sessions))
+        self.assertLess(text.index("紀錄乙"), text.index("紀錄甲"))
+        self.assertLess(text.index("受測者 A"), text.index("紀錄乙"))
+
+    def test_control_characters_in_stored_text_do_not_break_the_document(self) -> None:
+        # XML cannot hold these; left in, one pasted character makes a session unexportable.
+        dirty = _session(
+            patient_record="I：7B 12-2 床\x0b陳志明\x01。",
+            chat_messages=[{"sender": "nurse", "content": "您好\x00，我是護理師\x0c。"}],
+        )
+        text = _text(build_handbook([dirty]))
+        self.assertIn("I：7B 12-2 床陳志明。", text)
+        self.assertIn("護理師：您好，我是護理師。", text)
+
     def test_ai_scores_and_reasons_fill_the_part_b_table(self) -> None:
         (table,) = _score_tables(build_handbook([_session()]))
         rows = {r.cells[0].text: r for r in table.rows[1:]}
@@ -254,6 +294,11 @@ class GradebookTest(unittest.TestCase):
         self.assertIsNone(row["ISBAR 總分"])
         self.assertIsNone(row["同理心總分"])
         self.assertIsNone(row["I"])
+
+    def test_control_characters_in_stored_text_do_not_break_the_sheet(self) -> None:
+        context = {**_session()["clinical_context"], "scenario_title": "術後\x0b出血\x01情境"}
+        ws = self._sheet([_session(clinical_context=context)])
+        self.assertEqual(ws.cell(row=2, column=5).value, "術後出血情境")
 
     def test_text_that_looks_like_a_formula_stays_text(self) -> None:
         # A display name is user-controlled; "=HYPERLINK(...)" must not become a live formula.

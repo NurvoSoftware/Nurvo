@@ -12,7 +12,12 @@ from pydantic import BaseModel, Field
 
 from db import get_pool
 from routers.deps import require_role
-from services.export_data import fetch_export_sessions, is_new_format
+from services.export_data import (
+    completed_local,
+    fetch_export_sessions,
+    is_new_format,
+    student_label,
+)
 from services.gradebook_export import build_gradebook
 from services.handbook_export import build_handbook, build_transcripts
 
@@ -430,10 +435,18 @@ async def export_class(
     elif body.kind == "transcripts":
         build, media_type, filename = build_transcripts, _DOCX, "nurvo-transcripts.docx"
     else:
-        if not all(is_new_format(s) for s in sessions):
+        legacy = [s for s in sessions if not is_new_format(s)]
+        if legacy:
+            # Name them: the caller may already see these students, and "one of your
+            # twenty ticks is wrong" would leave them to find it by trial and error.
+            named = "、".join(
+                f"{student_label(s)}（{completed_local(s):%m/%d %H:%M}）" for s in legacy[:5]
+            )
+            more = f" 等共 {len(legacy)} 場" if len(legacy) > 5 else ""
             raise HTTPException(
                 status_code=400,
-                detail="所選場次包含舊版評分（沒有 ISBAR 與同理心分數），無法放進專家手冊",
+                detail="以下場次是舊版評分（沒有 ISBAR 與同理心分數），無法放進專家手冊，"
+                f"請取消勾選：{named}{more}",
             )
         build = partial(build_handbook, hide_ai=body.hide_ai)
         media_type, filename = _DOCX, "nurvo-handbook.docx"

@@ -173,7 +173,8 @@ class ExportGateTest(unittest.TestCase):
         return TestClient(app)
 
     def _post(self, role: str, payload: dict):
-        # The class exists and is the caller's; no session rows.
+        # Every case below is refused before the database is asked anything — which is
+        # itself the point for the size limits. The fake pool is only a backstop.
         conn = _FakeConn(fetchrow=lambda sql, *a: {"?column?": 1})
         with patch("routers.classes.get_pool", return_value=_FakePool(conn)):
             return self._as(role).post(f"/api/classes/{uuid.uuid4()}/export", json=payload)
