@@ -98,3 +98,7 @@ PROACTIVE_IDLE_THRESHOLDS: list[int] = _parse_thresholds(os.getenv("PROACTIVE_ID
 PROACTIVE_COOLDOWN_SECONDS: int = int(os.getenv("PROACTIVE_COOLDOWN_SECONDS", "10"))
 PROACTIVE_ENDGAME_GUARD_SECONDS: int = int(os.getenv("PROACTIVE_ENDGAME_GUARD_SECONDS", "30"))
 RECONNECT_GRACE_SECONDS: int = int(os.getenv("RECONNECT_GRACE_SECONDS", "10"))
+
+# Family emotion scores driven by JSE behaviour in the nurse's sentences. Off = the
+# family behaves exactly as before the feature existed.
+FAMILY_EMOTION_ENABLED: bool = os.getenv("FAMILY_EMOTION_ENABLED", "true").lower() in ("1", "true", "yes", "on")

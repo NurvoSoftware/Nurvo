@@ -6,12 +6,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from config import FAMILY_EMOTION_ENABLED
 from db import get_pool
 from models.chat import GameSession, SessionStatus
 from models.scenario import Scenario
 from prompts.patient_conversation import build_patient_prompt
 from prompts.family_conversation import build_family_prompt
 from routers.deps import get_current_user
+from services.family_emotion import initial_scores
 from services.scenario_generator import generate_scenario, get_background_image_status
 from session_store import create_session
 
@@ -121,6 +123,9 @@ async def generate_scenario_endpoint(
         status=SessionStatus.BRIEFING,
         patient_system_prompt=patient_system_prompt,
         family_system_prompts=family_system_prompts,
+        family_emotion=(
+            initial_scores(difficulty, len(family_system_prompts)) if FAMILY_EMOTION_ENABLED else []
+        ),
     )
     create_session(game_session)
 

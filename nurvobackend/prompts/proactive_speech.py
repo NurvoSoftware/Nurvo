@@ -16,6 +16,7 @@ Example decisions by streak:
 """
 
 from models.chat import GameSession
+from prompts.family_conversation import current_family_prompt
 
 _MAX_HISTORY_TURNS = 10
 
@@ -43,8 +44,8 @@ def _role_summaries(session: GameSession) -> str:
     parts: list[str] = []
     if session.patient_system_prompt:
         parts.append(f"## 病患 (speaker=\"patient\")\n{session.patient_system_prompt}")
-    for idx, prompt in enumerate(session.family_system_prompts):
-        parts.append(f"## 家屬{idx + 1} (speaker=\"family_{idx}\")\n{prompt}")
+    for idx in range(len(session.family_system_prompts)):
+        parts.append(f"## 家屬{idx + 1} (speaker=\"family_{idx}\")\n{current_family_prompt(session, idx)}")
     return "\n\n".join(parts) if parts else "（尚未有角色設定）"
 
 

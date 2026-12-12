@@ -17,7 +17,9 @@ from config import (
     PROACTIVE_ENDGAME_GUARD_SECONDS,
 )
 from models.chat import GameSession
+from prompts.family_conversation import current_family_prompt, emotion_level
 from prompts.proactive_speech import build_proactive_decision_prompt
+from services.family_emotion import interjection_gap
 from services.tts_service import get_family_voice, get_patient_voice
 
 logger = logging.getLogger(__name__)
@@ -112,7 +114,7 @@ async def get_npc_response(
         sender = "patient"
     elif target.startswith("family_") and target in ("family_0", "family_1", "family_2"):
         family_index = int(target.split("_")[1])
-        system_prompt = session.family_system_prompts[family_index]
+        system_prompt = current_family_prompt(session, family_index)
         sender = target
     else:
         raise HTTPException(status_code=400, detail=f"Invalid target: {target}")
@@ -168,18 +170,24 @@ async def maybe_family_interjection(session: GameSession) -> tuple[str, bool, in
     Returns (interjection_text, did_interject, family_index).
     family_index is -1 when no interjection occurred.
     """
-    # Enforce minimum gap between interjections
-    messages_since = _count_messages_since_last_interjection(session)
-    if messages_since < _MIN_INTERJECTION_GAP:
-        return "", False, -1
-
     if not session.family_system_prompts:
         return "", False, -1
 
     # Round-robin: pick the next candidate family member
     candidate_index = (session.last_interjecting_family_index + 1) % len(session.family_system_prompts)
+
+    # Enforce minimum gap between interjections. With emotion scores the gap is the
+    # candidate's own: an agitated relative cuts in sooner, a calm one not at all.
+    gap: int | None = _MIN_INTERJECTION_GAP
+    if candidate_index < len(session.family_emotion):
+        gap = interjection_gap(emotion_level(session.family_emotion[candidate_index]))
+    if gap is not None and _count_messages_since_last_interjection(session) < gap:
+        return "", False, -1
+
     # Always advance the index so all family members get a turn
     session.last_interjecting_family_index = candidate_index
+    if gap is None:
+        return "", False, -1
 
     # Build recent history only (last N messages for performance)
     recent_messages = session.conversation_history[-_MAX_DECISION_HISTORY:]
@@ -198,7 +206,7 @@ async def maybe_family_interjection(session: GameSession) -> tuple[str, bool, in
     )
 
     messages: list[dict[str, str]] = [
-        {"role": "system", "content": session.family_system_prompts[candidate_index]},
+        {"role": "system", "content": current_family_prompt(session, candidate_index)},
     ]
     messages.extend(history)
     messages.append({"role": "user", "content": decision_prompt})
