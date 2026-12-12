@@ -8,6 +8,46 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-12-12 — Family emotion: a model reads the behaviour, code decides the effect
+
+**Context:** Whether a relative calmed down was left to the NPC model re-reading the transcript
+under two lines of prompt. The same nurse wording calmed the family in one game and not the
+next, nothing could be logged or tested, and the reaction had no link to the Jefferson (JSE)
+factors the session is graded on.
+
+**Decision:** Each relative has a 0–10 emotion score in the in-memory session (start 4/6/8 by
+difficulty; every two points is one of five levels). For each nurse sentence a small-model call
+(temperature 0, JSON) labels the three JSE factors positive / negative / none, using indicator
+lines quoted from the researcher's scoring rubric — a test fails if a quoted line is no longer in
+`SCORING_SYSTEM_PROMPT`. Code then does the arithmetic: one point per factor, summed. Said to a
+relative, the sum moves that relative; said to the patient, only a net-negative sum moves
+anyone (everyone). The level is appended to the stored family prompt at call time and sets the
+interjection gap (level 1 never interjects, 4–5 after one sentence); the candidate is the first
+relative in round-robin order whose own gap has passed, so a calm one never holds back an
+agitated one. A failed reading moves nobody, logs a warning and is traced as `reading=failed`;
+the call has an 8 s hard limit and no SDK retries. A sentence counts only once its reply
+exists — if the reply fails the scores are left (or put back) as they were, so a resend is not
+counted twice.
+`FAMILY_EMOTION_ENABLED=false` leaves the score list empty, and every new path keys on that.
+
+**Alternatives considered:**
+- Let the NPC model report its own emotion with each reply — rejected: the actor grading itself
+  drifts toward calming down, and relatives would not update when the nurse talks to the patient.
+- Feed the per-sentence reading into the JSE grade — rejected: the grade must come only from the
+  researcher's rubric prompt; a second scorer would need its own validity work.
+- Prompt-only change — rejected: still unlogged and untestable.
+
+**Consequences:**
+- One extra small-model call per nurse sentence; a relative's reply waits for it (the patient's
+  does not — the reading runs alongside).
+- The mapping from behaviour to effect is deterministic and unit-tested; the reading itself is
+  not, and judges one sentence at a time, so rubric triggers about the whole conversation
+  ("全程只用封閉式問句") are only approximated.
+- Start scores, equal factor weights and gaps are engineering numbers, not part of the JSE scale;
+  they sit together in `services/family_emotion.py` for tuning with the researcher.
+- Revisit if: the researcher wants unequal weights, the score should be shown or stored, or
+  reading cost/latency becomes noticeable.
+
 ## 2026-12-12 — Class exports are built per request, in memory, from one class-scoped route
 
 **Context:** Teachers need a gradebook and transcripts; the study needs the researcher's expert

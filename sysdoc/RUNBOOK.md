@@ -72,6 +72,7 @@ Backend vars live in `nurvobackend/.env` (template: `nurvobackend/.env.example`)
 | `PROACTIVE_COOLDOWN_SECONDS` | no | `10` | Min gap between proactive events |
 | `PROACTIVE_ENDGAME_GUARD_SECONDS` | no | `30` | Suppress proactive speech near timeout |
 | `RECONNECT_GRACE_SECONDS` | no | `10` | WebSocket reconnect grace window |
+| `FAMILY_EMOTION_ENABLED` | no | `true` | Family emotion scores driven by the nurse's empathy behaviour. `false` = relatives behave as before the feature (takes effect for scenarios generated after a restart). Per-sentence trace: lines from `nurvo.family_emotion` in the backend log |
 | `DATABASE_URL` | yes | — | asyncpg connection string, e.g. `postgresql+asyncpg://postgres:1234@localhost:5432/nurvo` |
 | `GOOGLE_CLIENT_ID` | yes | — | OAuth 2.0 client ID from Google Cloud Console |
 | `GOOGLE_CLIENT_SECRET` | yes | — | OAuth 2.0 client secret from Google Cloud Console |

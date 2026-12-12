@@ -3,6 +3,7 @@
 The rules are pure functions; the reading (one small-model call) is faked here.
 """
 
+import asyncio
 import json
 import unittest
 from datetime import datetime, timezone
@@ -20,12 +21,14 @@ from prompts.proactive_speech import build_proactive_decision_prompt
 from prompts.scoring import SCORING_SYSTEM_PROMPT
 from services import conversation_engine, family_emotion
 from services.family_emotion import (
-    NO_SIGNAL,
     apply_signal,
     initial_scores,
     interjection_gap,
     judge_nurse_message,
 )
+
+
+NO_SIGNAL = {factor: "none" for factor in FACTORS}
 
 
 def _signal(**factors: str) -> dict[str, str]:
@@ -208,20 +211,62 @@ class JudgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call["messages"][0], {"role": "system", "content": EMPATHY_SIGNAL_SYSTEM_PROMPT})
         self.assertIn("我看得出來您很著急。", call["messages"][1]["content"])
 
-    async def test_model_error_is_no_signal(self) -> None:
+    async def test_model_error_is_a_failed_reading(self) -> None:
         with self.assertLogs(family_emotion.logger, level="WARNING"):
             signal = await self._judge(_FakeCompletions(error=RuntimeError("timeout")))
-        self.assertEqual(signal, NO_SIGNAL)
+        self.assertIsNone(signal)
 
-    async def test_bad_json_is_no_signal(self) -> None:
+    async def test_reading_is_not_retried(self) -> None:
+        # The SDK retries timeouts twice by default, which would triple the wait.
+        self.assertEqual(family_emotion._client.max_retries, 0)
+
+    async def test_slow_reading_is_cut_off(self) -> None:
+        class _Hanging:
+            async def create(self, **_kwargs):
+                await asyncio.sleep(5)
+
+        original_client, original_timeout = family_emotion._client, family_emotion._JUDGE_TIMEOUT_SECONDS
+        family_emotion._client = _fake_client(_Hanging())
+        family_emotion._JUDGE_TIMEOUT_SECONDS = 0.05
+        try:
+            with self.assertLogs(family_emotion.logger, level="WARNING"):
+                signal = await asyncio.wait_for(family_emotion.judge_nurse_message([], "嗯", "patient"), 2)
+        finally:
+            family_emotion._client = original_client
+            family_emotion._JUDGE_TIMEOUT_SECONDS = original_timeout
+        self.assertIsNone(signal)
+
+    async def test_bad_json_is_a_failed_reading(self) -> None:
         with self.assertLogs(family_emotion.logger, level="WARNING"):
             signal = await self._judge(_FakeCompletions("not json"))
-        self.assertEqual(signal, NO_SIGNAL)
+        self.assertIsNone(signal)
 
-    async def test_non_object_json_is_no_signal(self) -> None:
+    async def test_non_object_json_is_a_failed_reading(self) -> None:
+        with self.assertLogs(family_emotion.logger, level="WARNING") as logs:
+            signal = await self._judge(_FakeCompletions('["護理師說的話"]'))
+        self.assertIsNone(signal)
+        self.assertNotIn("護理師說的話", "\n".join(logs.output))
+
+    async def test_label_that_is_not_text_counts_as_none(self) -> None:
+        completions = _FakeCompletions(
+            json.dumps(
+                {
+                    "perspective_taking": {"label": "positive"},
+                    "compassionate_care": ["negative"],
+                    "standing_in_shoes": "positive",
+                }
+            )
+        )
         with self.assertLogs(family_emotion.logger, level="WARNING"):
-            signal = await self._judge(_FakeCompletions('["positive"]'))
-        self.assertEqual(signal, NO_SIGNAL)
+            signal = await self._judge(completions)
+        self.assertEqual(signal, _signal(standing_in_shoes="positive"))
+
+    async def test_warning_never_repeats_what_the_model_wrote(self) -> None:
+        # The model's output can echo the nurse's sentence, which must stay out of the log.
+        completions = _FakeCompletions(json.dumps({"perspective_taking": "negative：護理師說的話"}))
+        with self.assertLogs(family_emotion.logger, level="WARNING") as logs:
+            await self._judge(completions)
+        self.assertNotIn("護理師說的話", "\n".join(logs.output))
 
     async def test_unknown_label_counts_as_none_and_is_logged(self) -> None:
         completions = _FakeCompletions(
@@ -265,15 +310,43 @@ class EngineUsesLevelTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("1/5", completions.calls[0]["messages"][0]["content"])
 
-    async def test_calm_candidate_is_skipped_without_a_model_call(self) -> None:
+    async def test_calm_relative_is_passed_over_for_the_next_one(self) -> None:
         completions = _FakeCompletions("YES\n到底怎麼了")
         session = _session([2, 8, 8])
-        session.conversation_history = [_message("nurse", "a"), _message("nurse", "b")]
+        session.conversation_history = [_message("nurse", "a")]
+        result = await self._run(lambda: conversation_engine.maybe_family_interjection(session), completions)
+        self.assertEqual(result, ("到底怎麼了", True, 1))
+        self.assertEqual(len(completions.calls), 1)
+        self.assertEqual(session.last_interjecting_family_index, 1)
+
+    async def test_all_calm_relatives_make_no_model_call(self) -> None:
+        completions = _FakeCompletions("YES\n到底怎麼了")
+        session = _session([2, 1, 0])
+        session.conversation_history = [_message("nurse", c) for c in "abcd"]
         result = await self._run(lambda: conversation_engine.maybe_family_interjection(session), completions)
         self.assertEqual(result, ("", False, -1))
         self.assertEqual(completions.calls, [])
-        # The turn still passes, or a calm relative would block the others for good.
-        self.assertEqual(session.last_interjecting_family_index, 0)
+
+    async def test_waiting_relative_does_not_hold_back_an_agitated_one(self) -> None:
+        # family_0 (level 2) must wait three sentences; family_1 (level 5) only one.
+        completions = _FakeCompletions("YES\n到底怎麼了")
+        session = _session([4, 9, 9])
+        session.last_interjecting_family_index = 2
+        session.conversation_history = [_message("nurse", "a")]
+        result = await self._run(lambda: conversation_engine.maybe_family_interjection(session), completions)
+        self.assertEqual(result, ("到底怎麼了", True, 1))
+        self.assertIn("5/5", completions.calls[0]["messages"][0]["content"])
+
+    async def test_only_agitated_relative_is_asked_every_sentence(self) -> None:
+        completions = _FakeCompletions("NO")
+        session = _session([2, 9, 2])
+        asked: list[int] = []
+        for content in "abc":
+            session.conversation_history.append(_message("nurse", content))
+            await self._run(lambda: conversation_engine.maybe_family_interjection(session), completions)
+            asked.append(session.last_interjecting_family_index)
+        self.assertEqual(asked, [1, 1, 1])
+        self.assertEqual(len(completions.calls), 3)
 
     async def test_agitated_candidate_may_interject_after_one_sentence(self) -> None:
         completions = _FakeCompletions("YES\n到底怎麼了")
@@ -285,11 +358,16 @@ class EngineUsesLevelTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_level_two_candidate_waits_for_three_sentences(self) -> None:
         completions = _FakeCompletions("YES\n到底怎麼了")
-        session = _session([4, 8, 8])
+        session = _session([4, 4, 4])
         session.conversation_history = [_message("nurse", "a"), _message("nurse", "b")]
         result = await self._run(lambda: conversation_engine.maybe_family_interjection(session), completions)
         self.assertEqual(result, ("", False, -1))
+        self.assertEqual(completions.calls, [])
         self.assertEqual(session.last_interjecting_family_index, -1)
+
+        session.conversation_history.append(_message("nurse", "c"))
+        result = await self._run(lambda: conversation_engine.maybe_family_interjection(session), completions)
+        self.assertEqual(result, ("到底怎麼了", True, 0))
 
     async def test_without_emotion_state_the_gap_stays_two(self) -> None:
         completions = _FakeCompletions("YES\n到底怎麼了")

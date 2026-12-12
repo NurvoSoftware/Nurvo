@@ -173,21 +173,27 @@ async def maybe_family_interjection(session: GameSession) -> tuple[str, bool, in
     if not session.family_system_prompts:
         return "", False, -1
 
-    # Round-robin: pick the next candidate family member
-    candidate_index = (session.last_interjecting_family_index + 1) % len(session.family_system_prompts)
-
-    # Enforce minimum gap between interjections. With emotion scores the gap is the
-    # candidate's own: an agitated relative cuts in sooner, a calm one not at all.
-    gap: int | None = _MIN_INTERJECTION_GAP
-    if candidate_index < len(session.family_emotion):
-        gap = interjection_gap(emotion_level(session.family_emotion[candidate_index]))
-    if gap is not None and _count_messages_since_last_interjection(session) < gap:
+    # Round-robin from the member after the last candidate, enforcing the minimum gap
+    # between interjections. With emotion scores each relative has their own gap (an
+    # agitated one cuts in sooner, a calm one not at all), so the first relative in turn
+    # whose gap has passed is the candidate: a calm relative never holds back the others.
+    # Without scores the gap is the same for everyone, i.e. the next member or nobody.
+    family_count = len(session.family_system_prompts)
+    messages_since = _count_messages_since_last_interjection(session)
+    candidate_index = -1
+    for offset in range(1, family_count + 1):
+        index = (session.last_interjecting_family_index + offset) % family_count
+        gap: int | None = _MIN_INTERJECTION_GAP
+        if index < len(session.family_emotion):
+            gap = interjection_gap(emotion_level(session.family_emotion[index]))
+        if gap is not None and messages_since >= gap:
+            candidate_index = index
+            break
+    if candidate_index == -1:
         return "", False, -1
 
     # Always advance the index so all family members get a turn
     session.last_interjecting_family_index = candidate_index
-    if gap is None:
-        return "", False, -1
 
     # Build recent history only (last N messages for performance)
     recent_messages = session.conversation_history[-_MAX_DECISION_HISTORY:]

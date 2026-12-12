@@ -28,6 +28,7 @@ Docker Compose stack.
 | Sessions router | A user's own game history and per-session transcripts (owner or teacher of owner) | `nurvobackend/routers/sessions.py` |
 | Migrations | Numbered plain SQL, applied by hand (no ORM, so no Alembic) | `nurvobackend/migrations/` |
 | Conversation engine | NPC replies, family interjections, idle→proactive speech | `nurvobackend/services/conversation_engine.py` |
+| Family emotion | Each relative carries a 0–10 emotion score (start by difficulty: 4/6/8). Every nurse sentence is read by a small model on the three Jefferson factors, using the scoring rubric's own indicator lines; code sums one point per factor and moves the score. The level (1–5) is appended to the relative's prompt per call and sets how often they interject. In memory only: never graded, stored or sent to the client; trace on the `nurvo.family_emotion` logger | `nurvobackend/services/family_emotion.py`, `nurvobackend/prompts/empathy_signal.py` |
 | Session store | In-memory game state (lost on restart) | `nurvobackend/session_store.py` |
 | DB persistence | asyncpg pool; best-effort write of completed sessions | `nurvobackend/db.py`, `nurvobackend/persist.py` |
 | History router | Read-only past reports for the caller: `GET /api/history` (list) and `GET /api/history/{id}` (full scorecard; another user's session is a 404) | `nurvobackend/routers/history.py` |

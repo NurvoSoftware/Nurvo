@@ -9,6 +9,7 @@ not part of the Jefferson scale. They are kept together so they can be tuned wit
 researcher.
 """
 
+import asyncio
 import json
 import logging
 
@@ -24,7 +25,8 @@ from prompts.empathy_signal import (
 
 logger = logging.getLogger(__name__)
 
-_client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+# No retries: the SDK's default two would triple the time a relative's reply can wait.
+_client = AsyncOpenAI(api_key=OPENAI_API_KEY, max_retries=0)
 
 MAX_SCORE = 10
 _START_SCORE = {"easy": 4, "medium": 6, "hard": 8}
@@ -33,10 +35,10 @@ _POINTS = {"positive": -1, "negative": 1, "none": 0}
 _INTERJECTION_GAP: dict[int, int | None] = {1: None, 2: 3, 3: 2, 4: 1, 5: 1}
 
 # The family member's reply waits for this call, so it must not hang on a slow model.
+# Enforced twice: as the HTTP timeout, and as a hard limit on the whole call.
 _JUDGE_TIMEOUT_SECONDS = 8
 
 Signal = dict[str, str]  # factor -> "positive" | "negative" | "none"
-NO_SIGNAL: Signal = {factor: "none" for factor in FACTORS}
 
 
 def initial_scores(difficulty: str, family_count: int) -> list[int]:
@@ -69,40 +71,48 @@ def apply_signal(scores: list[int], target: str, signal: Signal) -> list[int]:
     ]
 
 
-async def judge_nurse_message(history: list[ChatMessage], nurse_message: str, target: str) -> Signal:
-    """Read one nurse sentence on the three JSE factors. Never raises: failure is no signal.
+async def judge_nurse_message(
+    history: list[ChatMessage], nurse_message: str, target: str
+) -> Signal | None:
+    """Read one nurse sentence on the three JSE factors. Never raises: a failed reading is None.
 
-    history is the conversation before the sentence.
+    history is the conversation before the sentence. Warnings here carry no model output:
+    it can echo the nurse's sentence, which stays out of the log.
     """
     try:
-        response = await _client.chat.completions.create(
-            model=OPENAI_CONVERSATION_MODEL,
-            messages=[
-                {"role": "system", "content": EMPATHY_SIGNAL_SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": build_empathy_signal_user_message(history, nurse_message, target),
-                },
-            ],
-            temperature=0,
-            max_tokens=60,
-            timeout=_JUDGE_TIMEOUT_SECONDS,
-            response_format={"type": "json_object"},
+        response = await asyncio.wait_for(
+            _client.chat.completions.create(
+                model=OPENAI_CONVERSATION_MODEL,
+                messages=[
+                    {"role": "system", "content": EMPATHY_SIGNAL_SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": build_empathy_signal_user_message(history, nurse_message, target),
+                    },
+                ],
+                temperature=0,
+                max_tokens=60,
+                timeout=_JUDGE_TIMEOUT_SECONDS,
+                response_format={"type": "json_object"},
+            ),
+            _JUDGE_TIMEOUT_SECONDS,
         )
         data = json.loads(response.choices[0].message.content or "")
     except Exception as exc:
-        logger.warning("empathy reading failed, treated as no signal: %s", exc)
-        return NO_SIGNAL
+        logger.warning("empathy reading failed, treated as no signal: %r", exc)
+        return None
 
     if not isinstance(data, dict):
-        logger.warning("empathy reading was not a JSON object, treated as no signal: %r", data)
-        return NO_SIGNAL
+        logger.warning(
+            "empathy reading was a JSON %s, not an object; treated as no signal", type(data).__name__
+        )
+        return None
 
     signal: Signal = {}
     for factor in FACTORS:
         label = data.get(factor, "none")
-        if label not in _POINTS:
-            logger.warning("empathy reading gave %r for %s, treated as none", label, factor)
+        if not isinstance(label, str) or label not in _POINTS:
+            logger.warning("empathy reading gave an unknown label for %s, treated as none", factor)
             label = "none"
         signal[factor] = label
     return signal

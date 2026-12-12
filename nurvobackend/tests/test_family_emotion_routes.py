@@ -1,5 +1,6 @@
 """Family emotion at the edges: start scores at generation, updates in the chat socket."""
 
+import asyncio
 import json
 import unittest
 import uuid
@@ -13,8 +14,8 @@ from models.chat import GameSession
 from routers import chat as chat_router
 from routers import scenario as scenario_router
 from routers.deps import get_current_user
-from services.family_emotion import NO_SIGNAL
 from session_store import create_session, delete_session, get_session
+from tests.test_family_emotion import NO_SIGNAL
 from tests.test_no_credits import _scenario
 
 _COLD = {**NO_SIGNAL, "compassionate_care": "negative"}
@@ -76,14 +77,18 @@ class ChatUpdatesEmotionTest(unittest.TestCase):
             ),
         )
 
-    def _say(self, content: str, target: str, *, judge: AsyncMock, reply: AsyncMock) -> list[dict]:
+    def _say(self, content: str, target: str, *, judge, reply, interjection=None) -> list[dict]:
         """Send one nurse sentence; return the messages up to and including the reply or error."""
         received: list[dict] = []
         with (
             patch.object(chat_router, "judge_nurse_message", judge),
             patch.object(chat_router, "get_npc_response", reply),
             patch.object(chat_router, "get_npc_audio", AsyncMock(return_value="audio")),
-            patch.object(chat_router, "maybe_family_interjection", AsyncMock(return_value=("", False, -1))),
+            patch.object(
+                chat_router,
+                "maybe_family_interjection",
+                interjection or AsyncMock(return_value=("", False, -1)),
+            ),
         ):
             with self.client.websocket_connect(f"/api/chat/{self.session_id}") as ws:
                 ws.receive_json()  # timer_update
@@ -121,6 +126,59 @@ class ChatUpdatesEmotionTest(unittest.TestCase):
         self.assertEqual(seen, [[8, 6, 8]])
         self.assertEqual(get_session(self.session_id).family_emotion, [8, 6, 8])
 
+    def test_interjection_check_already_sees_the_new_scores(self) -> None:
+        self._create([6, 6, 6])
+        seen: list[list[int]] = []
+
+        async def interjection(session: GameSession) -> tuple[str, bool, int]:
+            seen.append(list(session.family_emotion))
+            return "", False, -1
+
+        self._say("規定就是這樣，請配合。", "patient", judge=AsyncMock(return_value=_COLD),
+                  reply=AsyncMock(return_value=("好痛", "patient")), interjection=interjection)
+
+        self.assertEqual(seen, [[7, 7, 7]])
+
+    def test_patient_reply_does_not_wait_for_the_reading_to_start(self) -> None:
+        # The reply only returns once the reading is under way: serial code would hang here.
+        self._create([6, 6, 6])
+        reading_started: list[bool] = []
+
+        async def judge(_history, _sentence, _target) -> dict[str, str]:
+            reading_started.append(True)
+            return _COLD
+
+        async def reply(_session: GameSession, _content: str, target: str) -> tuple[str, str]:
+            for _ in range(100):
+                if reading_started:
+                    return "好痛", target
+                await asyncio.sleep(0.01)
+            raise AssertionError("the reading did not run alongside the patient's reply")
+
+        received = self._say("規定就是這樣，請配合。", "patient", judge=judge, reply=reply)
+
+        self.assertEqual(received[-1]["type"], "npc_message")
+
+    def test_sentence_to_a_relative_does_not_count_when_their_reply_fails(self) -> None:
+        # The nurse is told to try again; counting now would count the resend twice.
+        self._create([8, 8, 8])
+        received = self._say("我看得出來您很著急，您最擔心的是什麼？", "family_1",
+                             judge=AsyncMock(return_value=_WARM),
+                             reply=AsyncMock(side_effect=RuntimeError("model down")))
+
+        self.assertEqual(received[-1]["type"], "error")
+        self.assertEqual(get_session(self.session_id).family_emotion, [8, 8, 8])
+
+    def test_failed_reading_is_traced_as_failed_and_moves_nobody(self) -> None:
+        self._create([6, 6, 6])
+        with self.assertLogs(chat_router.emotion_trace, level="INFO") as logs:
+            received = self._say("規定就是這樣，請配合。", "patient", judge=AsyncMock(return_value=None),
+                                 reply=AsyncMock(return_value=("好痛", "patient")))
+
+        self.assertEqual(received[-1]["type"], "npc_message")
+        self.assertEqual(get_session(self.session_id).family_emotion, [6, 6, 6])
+        self.assertIn("reading=failed", "\n".join(logs.output))
+
     def test_change_is_traced_without_the_sentence(self) -> None:
         self._create([6, 6, 6])
         with self.assertLogs(chat_router.emotion_trace, level="INFO") as logs:
@@ -132,13 +190,28 @@ class ChatUpdatesEmotionTest(unittest.TestCase):
         self.assertIn("[6, 6, 6] -> [7, 7, 7]", line)
         self.assertNotIn("規定就是這樣", line)
 
-    def test_score_still_moves_when_the_reply_fails(self) -> None:
+    def test_sentence_to_the_patient_does_not_count_when_the_reply_fails(self) -> None:
         self._create([6, 6, 6])
-        received = self._say("規定就是這樣，請配合。", "patient", judge=AsyncMock(return_value=_COLD),
-                             reply=AsyncMock(side_effect=RuntimeError("model down")))
+        reading_cancelled: list[bool] = []
+
+        async def judge(_history, _sentence, _target) -> dict[str, str]:
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                reading_cancelled.append(True)
+                raise
+            return _COLD
+
+        async def reply(_session: GameSession, _content: str, _target: str) -> tuple[str, str]:
+            await asyncio.sleep(0.05)  # let the reading start
+            raise RuntimeError("model down")
+
+        received = self._say("規定就是這樣，請配合。", "patient", judge=judge, reply=reply)
 
         self.assertEqual(received[-1]["type"], "error")
-        self.assertEqual(get_session(self.session_id).family_emotion, [7, 7, 7])
+        self.assertEqual(get_session(self.session_id).family_emotion, [6, 6, 6])
+        # The reading is dropped, not waited for.
+        self.assertEqual(reading_cancelled, [True])
 
     def test_session_without_scores_is_never_read(self) -> None:
         self._create([])

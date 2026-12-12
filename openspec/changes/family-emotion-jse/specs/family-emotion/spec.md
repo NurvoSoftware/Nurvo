@@ -47,9 +47,16 @@ The family member's current level SHALL be appended to their prompt for replies,
 decisions and idle speech, and SHALL set the minimum number of nurse sentences between interjections:
 level 1 never interjects, level 2 after 3, level 3 after 2, levels 4–5 after 1.
 
+The candidate SHALL be the first relative in round-robin order whose own gap has passed, so a
+relative who must still wait does not delay one who need not.
+
 #### Scenario: A calm relative does not interject
 - **WHEN** the next interjection candidate is at level 1
 - **THEN** no interjection decision call is made for them
+
+#### Scenario: A calm relative does not hold back an agitated one
+- **WHEN** the next relative in turn is at level 1 or 2 and a later one is at level 4 or 5
+- **THEN** the agitated relative is the candidate after one nurse sentence
 
 ### Requirement: Grading and the student's view are untouched
 The emotion score SHALL NOT be sent to the client, stored in the database or used in the ISBAR/JSE

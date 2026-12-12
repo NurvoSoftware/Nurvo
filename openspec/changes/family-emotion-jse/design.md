@@ -26,7 +26,13 @@ line is no longer found there, so the two cannot drift apart silently. The readi
 grade — the researcher's prompt stays the only source of the JSE score.
 
 **Failure is "no signal".** A timeout, bad JSON or an unknown label leaves the score where it is and
-logs a warning; the conversation never waits on or fails because of the reading (8 s timeout).
+logs a warning; the conversation never fails because of the reading and never waits on it longer
+than 8 s (HTTP timeout, a hard limit on the whole call, and no SDK retries). The trace marks a
+failed reading as `reading=failed`, so it cannot be mistaken for a neutral sentence. Warnings
+never include model output, which could echo the nurse's sentence.
+
+**A sentence counts once its reply exists.** If the NPC reply fails, the nurse is told to try
+again; the scores stay (or are put back) as they were so the resend is not counted twice.
 
 **Timing.** For a sentence to the patient the reading runs concurrently with the patient's reply and is
 applied before the interjection check. For a sentence to a family member it is applied first, so the

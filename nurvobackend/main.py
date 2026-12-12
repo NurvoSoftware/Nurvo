@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 # The family-emotion trace is INFO. Under uvicorn the app's loggers have no handler,
 # so anything below WARNING is dropped unless it is given one here.
 chat.emotion_trace.setLevel(logging.INFO)
+chat.emotion_trace.propagate = False
 _trace_handler = logging.StreamHandler()
 _trace_handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(message)s"))
 chat.emotion_trace.addHandler(_trace_handler)
