@@ -196,6 +196,13 @@ cd nurvofronted && npm run lint         # eslint + oxlint + prettier
 # Backend: ruff (per agentkit .claude/rules), e.g. `ruff check nurvobackend`
 ```
 
+### CI
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`: the backend
+unit test files (`tests/test_*.py`, Python 3.11, placeholder env values) and the frontend
+type check + vitest (Node 20). It does **not** run `tests/integration/` (needs Postgres), the
+linters, or a Docker build — run those locally. `main` has no branch protection, so a red
+check does not block a merge by itself.
+
 ### Deploy
 ```bash
 docker compose -f infra/docker-compose.yml build --no-cache && \

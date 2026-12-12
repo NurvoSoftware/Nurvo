@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nurvobackend
+    env:
+      # Placeholders, not secrets: the tests fake every external service, but config.py
+      # refuses to import without a JWT secret.
+      JWT_SECRET_KEY: ci-only-not-a-real-secret
+      OPENAI_API_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11" # same as nurvobackend/Dockerfile
+          cache: pip
+          cache-dependency-path: nurvobackend/requirements.txt
+      - run: pip install -r requirements.txt
+      # Plain unittest files, run one by one as in sysdoc/RUNBOOK.md. tests/integration/
+      # needs a Postgres and is not run here.
+      - name: Unit tests
+        run: |
+          status=0
+          for test in tests/test_*.py; do
+            echo "::group::$test"
+            PYTHONPATH=. python "$test" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+  frontend:
+    name: Frontend type check and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nurvofronted
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20 # same as nurvofronted/Dockerfile
+          cache: npm
+          cache-dependency-path: nurvofronted/package-lock.json
+      - run: npm ci
+      - run: npm run type-check
+      - run: npx vitest run
