@@ -1,35 +1,35 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { DimensionScores } from '@/types/game'
 
+export interface RadarAxis {
+  label: string
+  value: number
+  max: number
+}
+
+// Generic over the axis count: five legacy dimensions draw a pentagon, the three
+// JSE facets a triangle. Each axis carries its own max so 0-100 and 1-5 both work.
 const props = defineProps<{
-  scores: DimensionScores
+  axes: RadarAxis[]
 }>()
 
 const cx = 100
 const cy = 100
 const radius = 70
 
-const labels = ['同理心', '引導式提問', '家屬安撫', '資訊採集', '回應流暢度']
-const keys: (keyof DimensionScores)[] = [
-  'empathy',
-  'guided_questioning',
-  'family_calming',
-  'info_gathering',
-  'response_fluency',
-]
+const n = computed(() => props.axes.length)
 
 function vertexAt(index: number, scale: number): { x: number; y: number } {
-  // 5 vertices at 72-degree intervals, starting from top (270 degrees / -90 degrees)
-  const angle = ((2 * Math.PI) / 5) * index - Math.PI / 2
+  // Evenly spaced vertices, starting from the top (-90 degrees)
+  const angle = ((2 * Math.PI) / n.value) * index - Math.PI / 2
   return {
     x: cx + radius * scale * Math.cos(angle),
     y: cy + radius * scale * Math.sin(angle),
   }
 }
 
-function pentagonPath(scale: number): string {
-  const points = Array.from({ length: 5 }, (_, i) => {
+function polygonPath(scale: number): string {
+  const points = Array.from({ length: n.value }, (_, i) => {
     const v = vertexAt(i, scale)
     return `${v.x},${v.y}`
   })
@@ -39,44 +39,37 @@ function pentagonPath(scale: number): string {
 const gridLevels = [0.25, 0.5, 0.75, 1.0]
 
 const axisLines = computed(() =>
-  Array.from({ length: 5 }, (_, i) => {
+  Array.from({ length: n.value }, (_, i) => {
     const v = vertexAt(i, 1)
     return { x1: cx, y1: cy, x2: v.x, y2: v.y }
   }),
 )
 
-const dataPath = computed(() => {
-  const points = keys.map((key, i) => {
-    const score = props.scores[key] / 100
-    const v = vertexAt(i, score)
-    return `${v.x},${v.y}`
-  })
-  return `M${points.join('L')}Z`
-})
-
 const dataPoints = computed(() =>
-  keys.map((key, i) => {
-    const score = props.scores[key]
-    const v = vertexAt(i, score / 100)
-    return { x: v.x, y: v.y, score, key }
+  props.axes.map((axis, i) => {
+    const ratio = axis.value / axis.max
+    const v = vertexAt(i, ratio)
+    return { x: v.x, y: v.y, strong: ratio >= 0.8, key: axis.label }
   }),
 )
 
+const dataPath = computed(() => `M${dataPoints.value.map((p) => `${p.x},${p.y}`).join('L')}Z`)
+
 const labelPositions = computed(() =>
-  Array.from({ length: 5 }, (_, i) => {
+  props.axes.map((axis, i) => {
     const v = vertexAt(i, 1.22)
-    return { x: v.x, y: v.y, text: labels[i] }
+    return { x: v.x, y: v.y, text: axis.label }
   }),
 )
 </script>
 
 <template>
   <svg viewBox="0 0 200 200" class="radar-chart" xmlns="http://www.w3.org/2000/svg">
-    <!-- Grid pentagons -->
+    <!-- Grid polygons -->
     <path
       v-for="level in gridLevels"
       :key="level"
-      :d="pentagonPath(level)"
+      :d="polygonPath(level)"
       fill="none"
       :stroke="level % 0.5 === 0 ? '#e2e8f0' : '#f1f5f9'"
       stroke-width="0.8"
@@ -104,7 +97,7 @@ const labelPositions = computed(() =>
       :cx="pt.x"
       :cy="pt.y"
       r="4"
-      :fill="pt.score >= 80 ? '#2563eb' : '#eab308'"
+      :fill="pt.strong ? '#2563eb' : '#eab308'"
       stroke="#fff"
       stroke-width="1"
     />

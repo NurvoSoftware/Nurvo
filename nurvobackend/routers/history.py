@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from db import get_pool
-from models.score import DimensionScores, KeyMoment, ScoreResult
+from models.score import KeyMoment, ScoreResult, legacy_dimensions
 from routers.deps import get_current_user
 
 router = APIRouter(prefix="/history", tags=["history"])
@@ -19,8 +19,9 @@ class HistoryItem(BaseModel):
     completed_at: datetime
     patient_name: str
     patient_diagnosis: str
-    overall_score: int
+    overall_score: int  # ISBAR total for new-rubric sessions
     level_label: str
+    jse_total: int | None = None  # None for sessions scored before the ISBAR change
 
 
 class HistoryDetail(BaseModel):
@@ -50,7 +51,8 @@ async def list_history(current_user: dict = Depends(get_current_user)) -> list[H
             f"""
             SELECT g.id AS session_id, g.difficulty, g.completed_at,
                    sc.patient_name, sc.patient_diagnosis,
-                   s.overall_score, s.level_label
+                   s.overall_score, s.level_label,
+                   (s.jse_evaluation->>'total_score')::int AS jse_total
             {_FROM}
             WHERE g.user_id = $1 AND g.status = 'completed'
             ORDER BY g.completed_at DESC
@@ -80,7 +82,8 @@ async def get_history_detail(
                    s.overall_score, s.level_label,
                    s.score_empathy, s.score_guided_questioning, s.score_family_calming,
                    s.score_info_gathering, s.score_response_fluency,
-                   s.strengths, s.improvements, s.key_moments, s.sbar_analysis
+                   s.strengths, s.improvements, s.key_moments, s.sbar_analysis,
+                   s.isbar_evaluation, s.jse_evaluation, s.coaching_summary
             {_FROM}
             WHERE g.id = $1 AND g.user_id = $2 AND g.status = 'completed'
             """,
@@ -100,16 +103,13 @@ async def get_history_detail(
             session_id=str(sid),
             overall_score=row["overall_score"],
             level_label=row["level_label"],
-            dimension_scores=DimensionScores(
-                empathy=row["score_empathy"],
-                guided_questioning=row["score_guided_questioning"],
-                family_calming=row["score_family_calming"],
-                info_gathering=row["score_info_gathering"],
-                response_fluency=row["score_response_fluency"],
-            ),
+            dimension_scores=legacy_dimensions(row),
             strengths=row["strengths"],
             improvements=row["improvements"],
             key_moments=[KeyMoment(**k) for k in row["key_moments"]],
             sbar_analysis=row["sbar_analysis"],
+            isbar_evaluation=row["isbar_evaluation"],
+            jse_evaluation=row["jse_evaluation"],
+            coaching_summary=row["coaching_summary"],
         ),
     )

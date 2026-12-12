@@ -6,11 +6,13 @@ import { useGameStore } from '@/stores/gameStore'
 import { useScenarioStore } from '@/stores/scenarioStore'
 import { useChatStore } from '@/stores/chatStore'
 import NavBar from '@/components/shared/NavBar.vue'
+import IsbarJseReport from '@/components/dashboard/IsbarJseReport.vue'
 import RadarChart from '@/components/dashboard/RadarChart.vue'
 import ScoreChart from '@/components/dashboard/ScoreChart.vue'
 import FeedbackCard from '@/components/dashboard/FeedbackCard.vue'
 import DialogueTimeline from '@/components/dashboard/DialogueTimeline.vue'
 import SbarCard from '@/components/dashboard/SbarCard.vue'
+import { dimensionAxes } from '@/types/game'
 import type { ScoreResult } from '@/types/game'
 
 const router = useRouter()
@@ -134,40 +136,47 @@ onMounted(async () => {
           <p class="report-subtitle">感謝今天的完成，你很棒喔！讓我們一起看看這次的成果 ✨</p>
         </section>
 
-        <!-- Score Hero Card -->
-        <section class="score-hero">
-          <div class="score-hero-left">
-            <RadarChart :scores="result.dimension_scores" />
-          </div>
-          <div class="score-hero-right">
-            <div class="score-display">
-              <span class="score-number" :class="scoreColorClass">{{ result.overall_score }}</span>
-              <span class="score-max">/100</span>
+        <IsbarJseReport
+          v-if="result.isbar_evaluation && result.jse_evaluation"
+          :score="result"
+        />
+        <!-- Sessions scored before the ISBAR change keep their original layout -->
+        <template v-else-if="result.dimension_scores">
+          <!-- Score Hero Card -->
+          <section class="score-hero">
+            <div class="score-hero-left">
+              <RadarChart :axes="dimensionAxes(result.dimension_scores)" />
             </div>
-            <span class="level-badge" :style="{ background: levelGradient }">
-              {{ result.level_label }}
-            </span>
-            <div class="score-bars">
-              <ScoreChart :scores="result.dimension_scores" />
+            <div class="score-hero-right">
+              <div class="score-display">
+                <span class="score-number" :class="scoreColorClass">{{ result.overall_score }}</span>
+                <span class="score-max">/100</span>
+              </div>
+              <span class="level-badge" :style="{ background: levelGradient }">
+                {{ result.level_label }}
+              </span>
+              <div class="score-bars">
+                <ScoreChart :scores="result.dimension_scores" />
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <!-- Feedback Section -->
-        <section class="feedback-section">
-          <FeedbackCard type="strengths" :items="result.strengths" />
-          <FeedbackCard type="improvements" :items="result.improvements" />
-        </section>
+          <!-- Feedback Section -->
+          <section class="feedback-section">
+            <FeedbackCard type="strengths" :items="result.strengths" />
+            <FeedbackCard type="improvements" :items="result.improvements" />
+          </section>
 
-        <section v-if="result.sbar_analysis" class="sbar-section">
-          <SbarCard :analysis="result.sbar_analysis" />
-        </section>
+          <section v-if="result.sbar_analysis" class="sbar-section">
+            <SbarCard :analysis="result.sbar_analysis" />
+          </section>
 
-        <!-- Key Moments Section -->
-        <section class="moments-section">
-          <h3 class="section-title">📍 關鍵時刻</h3>
-          <DialogueTimeline :moments="result.key_moments" />
-        </section>
+          <!-- Key Moments Section -->
+          <section class="moments-section">
+            <h3 class="section-title">📍 關鍵時刻</h3>
+            <DialogueTimeline :moments="result.key_moments" />
+          </section>
+        </template>
 
         <!-- Action Buttons -->
         <section class="action-buttons">

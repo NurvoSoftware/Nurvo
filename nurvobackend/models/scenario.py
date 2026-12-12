@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 _MALE_MARKERS = (
@@ -134,6 +134,31 @@ class FamilyMember(BaseModel):
         return self
 
 
+class VitalSigns(BaseModel):
+    """Latest vitals. Bounds reject physiologically impossible LLM output, not abnormal values."""
+
+    temperature_c: float = Field(ge=33, le=43)
+    heart_rate: int = Field(ge=20, le=250)
+    respiratory_rate: int = Field(ge=4, le=70)
+    systolic_bp: int = Field(ge=40, le=280)
+    diastolic_bp: int = Field(ge=20, le=180)
+    spo2: int = Field(ge=50, le=100)
+
+
+class ClinicalContext(BaseModel):
+    """What the ISBAR rubric checks the record against: who/where (I), what happened and
+    when (S), and the objective data (A). Shown to the student on the patient card."""
+
+    scenario_title: str
+    ward: str
+    bed: str
+    hospital_day: str
+    event: str
+    event_time: str
+    vital_signs: VitalSigns
+    key_findings: list[str]
+
+
 class CorrectAnswers(BaseModel):
     expected_info_gathered: list[str]
     ideal_empathy_phrases: list[str]
@@ -144,6 +169,7 @@ class CorrectAnswers(BaseModel):
 class Scenario(BaseModel):
     patient_profile: PatientProfile
     pain_details: PainDetails
+    clinical_context: ClinicalContext
     family_members: list[FamilyMember]
     communication_challenges: list[str]
     correct_answers: CorrectAnswers

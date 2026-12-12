@@ -8,6 +8,104 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-12-12 — Family emotion: a model reads the behaviour, code decides the effect
+
+**Context:** Whether a relative calmed down was left to the NPC model re-reading the transcript
+under two lines of prompt. The same nurse wording calmed the family in one game and not the
+next, nothing could be logged or tested, and the reaction had no link to the Jefferson (JSE)
+factors the session is graded on.
+
+**Decision:** Each relative has a 0–10 emotion score in the in-memory session (start 4/6/8 by
+difficulty; every two points is one of five levels). For each nurse sentence a small-model call
+(temperature 0, JSON) labels the three JSE factors positive / negative / none, using indicator
+lines quoted from the researcher's scoring rubric — a test fails if a quoted line is no longer in
+`SCORING_SYSTEM_PROMPT`. Code then does the arithmetic: one point per factor, summed. Said to a
+relative, the sum moves that relative; said to the patient, only a net-negative sum moves
+anyone (everyone). The level is appended to the stored family prompt at call time and sets the
+interjection gap (level 1 never interjects, 4–5 after one sentence); the candidate is the first
+relative in round-robin order whose own gap has passed, so a calm one never holds back an
+agitated one. A failed reading moves nobody, logs a warning and is traced as `reading=failed`;
+the call has an 8 s hard limit and no SDK retries. A sentence counts only once its reply
+exists — if the reply fails the scores are left (or put back) as they were, so a resend is not
+counted twice.
+`FAMILY_EMOTION_ENABLED=false` leaves the score list empty, and every new path keys on that.
+
+**Alternatives considered:**
+- Let the NPC model report its own emotion with each reply — rejected: the actor grading itself
+  drifts toward calming down, and relatives would not update when the nurse talks to the patient.
+- Feed the per-sentence reading into the JSE grade — rejected: the grade must come only from the
+  researcher's rubric prompt; a second scorer would need its own validity work.
+- Prompt-only change — rejected: still unlogged and untestable.
+
+**Consequences:**
+- One extra small-model call per nurse sentence; a relative's reply waits for it (the patient's
+  does not — the reading runs alongside).
+- The mapping from behaviour to effect is deterministic and unit-tested; the reading itself is
+  not, and judges one sentence at a time, so rubric triggers about the whole conversation
+  ("全程只用封閉式問句") are only approximated.
+- Start scores, equal factor weights and gaps are engineering numbers, not part of the JSE scale;
+  they sit together in `services/family_emotion.py` for tuning with the researcher.
+- Revisit if: the researcher wants unequal weights, the score should be shown or stored, or
+  reading cost/latency becomes noticeable.
+
+## 2026-12-12 — Class exports are built per request, in memory, from one class-scoped route
+
+**Context:** Teachers need a gradebook and transcripts; the study needs the researcher's expert
+validity handbook (Word, 1208 layout) generated from real sessions instead of assembled by hand.
+
+**Decision:** One route, `POST /api/classes/{id}/export`, takes a `kind` and the ticked session
+ids and returns the file. `services/export_data.py` runs a single query that applies the same
+rule as the roster views (member of this class, completed, created at or after `joined_at`); if
+any requested id falls outside it the whole request is a 404. The builders (`python-docx`,
+`openpyxl`) are pure functions from that data to bytes, run via `asyncio.to_thread`. The handbook
+layout is a port of the researcher's own generator script, so its fixed text lives in
+`handbook_export.py`. Word exports are capped at 30 sessions per request.
+
+**Alternatives considered:**
+- Per-session export routes zipped by the client — rejected: the handbook is one document, and
+  authorising N requests separately invites a partial result.
+- Trimming invisible ids and exporting the rest — rejected: the response would reveal which ids
+  exist, and an expert handbook silently missing a case is worse than an error.
+- CSV gradebook, no new dependency — rejected: Chinese CSV opens garbled in Excel without a BOM
+  dance, and string cells need to be typed as text to stop formula injection anyway.
+- A background job with a download link — rejected for now: nothing here takes long enough.
+
+**Consequences:**
+- Two new backend dependencies; the backend will not import without them.
+- A document lives wholly in memory while it is built; the cap bounds that for Word. The
+  gradebook is bounded only by class size, and its query is the shared one — it loads each
+  session's transcript and record even though the sheet does not use them.
+- Stored text is cleaned of characters XML cannot carry before it is written; otherwise one
+  pasted control character made a session unexportable (both libraries raise on them).
+- The handbook orders cases by session id, not by the query's name order, so 受測者 A/B/C cannot
+  be read back off a roster. The researcher cannot choose the case order.
+- The handbook's wording is duplicated from the researcher's script. If the rubric text changes
+  there, `_PART_A_ROWS` and the cover letter must be changed here by hand.
+- Revisit if: classes grow to thousands of sessions (narrow the gradebook query, then stream or
+  queue it), the study wants to pick the case order, or admins
+  need an export screen (the route already allows them; only the teacher page has the UI).
+
+## 2026-12-09 — Scoring replaced by the researcher's ISBAR + Jefferson empathy rubric
+
+**Context:** A nursing researcher is validating the AI scorer against clinical experts
+(the 1208 expert-validity handbook). That needs her exact rubric, reproducible scores, and the
+student's record text kept after the game — none of which the five-dimension scorer gave.
+
+**Decision:** The scoring system prompt is her text verbatim (`prompts/scoring.py`); the user
+message is three labelled blocks (scenario facts incl. bed/vitals, full dialogue, record). Two
+tracks are stored separately as JSONB (`isbar_evaluation`, `jse_evaluation`, `coaching_summary`)
+and never blended; `overall_score` is the ISBAR total so leaderboards and assignment progress
+are untouched. temperature 0.15 + JSON mode; Pydantic range-checks every item and **recomputes
+the totals** — an out-of-range or missing track is a 502, not a clamped score, because a
+silently "fixed" number would be a fabricated data point in the study. Scenarios gained a
+`clinical_context` (bed, event, vitals) because the rubric's I and A items check against it.
+Persist is now awaited so the row exists when history or the export reads it. Legacy rows keep
+`score_*` / `sbar_analysis` and their old report layout.
+
+**Alternative considered:** Keeping both scorers behind a flag — rejected: two report layouts
+and two prompts to maintain indefinitely, and the paying school uses the same deployment either
+way (they must be told before this ships).
+
 ## 2026-10-31 — Per-game credits switched off; kept on branch `feat/credits`
 
 **Context:** The credits mechanism (80 on sign-up, 30 per generated scenario, 402 when short) is
@@ -36,6 +134,125 @@ does not affect the weighted score. Persisted as nullable `score_results.sbar_an
 - Four `sbar_*` columns — rejected: the shape may still change; JSONB avoids further migrations.
 - `users.onboarded_at` for the cookbook prompt — rejected for now: a non-mandatory hint does not
   justify a migration; cost is that it re-appears on a new browser.
+
+## 2026-07-16 — Assignments: no-charge play gated by membership, not a client flag
+
+**Context:** Teachers assign homework; assigned play must not cost credits, while free practice
+still does. The tempting shortcut — a client `is_homework` flag — is a free-game exploit for
+anyone with devtools.
+
+**Decision:** An assignment carries a topic + difficulty. `/generate` takes an optional
+`assignment_id` and, before skipping payment, verifies server-side that the caller is a member of
+the assignment's class (a join on `class_members`). Only then does it skip the credit deduction
+and steer the scenario by the assignment's topic. A non-member or unknown assignment is 404 and
+takes no credits. Scenarios remain AI-generated per play (steered by topic), not pre-stored, so
+students in one assignment get related-but-distinct scenarios.
+
+**Alternatives considered:**
+- Client sends `is_homework` / `free: true` — rejected: unforgeable membership in the DB is the
+  only trustworthy signal; a request flag is attacker-controlled.
+- Pre-generate one fixed scenario per assignment so the whole class plays the identical case —
+  rejected for now: it would rework the generate/persist flow (scenarios aren't stored ahead of
+  play) for a fairness gain the topic approach mostly delivers. Revisit if identical-case grading
+  is needed.
+
+**Consequences:**
+- `game_sessions.assignment_id` (nullable, ON DELETE SET NULL) records which assignment a session
+  fulfilled; deleting an assignment keeps the sessions and scores.
+- The leaderboard and completion views build on the same `joined_at` boundary as the phase-2
+  teacher views — best score is over post-join completed sessions.
+- The membership check reuses `class_members`, so nothing new was needed to enforce it; the seam
+  was already there from phase 2.
+
+## 2026-07-16 — Classes: joined_at is the teacher's visibility boundary
+
+**Context:** Teachers need to see their students' practice, but students also do free practice
+they pay for themselves, and a student can be in several classes. The question is which of a
+student's sessions a teacher may see.
+
+**Decision:** `class_members(class_id, user_id, joined_at)` as a many-to-many table. `joined_at`
+is an authorization boundary, not just metadata: every teacher-facing query filters
+`game_sessions.created_at >= joined_at`, so a teacher sees a student's games only from when they
+joined — including that student's free practice, but nothing from before. The transcript
+endpoint resolves both access paths in one WHERE (caller owns the session, or teaches a class its
+owner joined before playing it) and 404s otherwise.
+
+**Alternatives considered:**
+- Teacher sees all of a student's sessions — rejected: exposes practice a student did before ever
+  meeting this teacher, a privacy leak.
+- `users.class_id` single column — rejected: a student is in many classes; membership is a
+  relationship, not a user attribute (the same capability-vs-relationship split as roles).
+- Join is ON CONFLICT DO NOTHING rather than updating joined_at — chosen so re-submitting a code
+  can't push joined_at forward and hide sessions. There is no "leave" yet; re-join semantics wait
+  for one.
+
+**Consequences:**
+- Ownership failures (another teacher's class, a transcript you don't teach) return 404, not 403,
+  matching the phase-1 rule: "this exists but isn't yours" is a fact worth withholding.
+- The boundary is enforced in SQL, so it holds regardless of what the client requests; it is
+  covered by integration tests against a real DB (a session before joining and one after).
+- Homework will hang off this: an assignment references a class, and "assigned homework doesn't
+  cost credits" must be verified server-side against class membership, never a client flag.
+
+## 2026-07-16 — User roles as a single column, read from the DB per request
+
+**Context:** Teacher and student surfaces are being added while the existing B2C client must not
+change. Nothing in the stack had any notion of role.
+
+**Decision:** One `users.role` column, `NOT NULL DEFAULT 'user'`, `CHECK IN ('user', 'student',
+'teacher', 'admin')`. Existing accounts become `'user'` — the B2C client — with no data
+migration. `get_current_user` reads the role from the database on every request; `require_role(*roles)`
+in `routers/deps.py` is the only authorization primitive, returning 403.
+
+**Alternatives considered:**
+- Nullable role for B2C users (the initial ask) — rejected: `WHERE role != 'teacher'` silently
+  drops every NULL row, and that bug raises nothing, returns plausible results, and survives
+  review. Since PG 11 `ADD COLUMN NOT NULL DEFAULT <const>` is metadata-only, both options were
+  free, so semantics decided it.
+- Role as a JWT claim — rejected: `deps.py` already queries `users` every request, so the claim
+  buys no performance, while tokens live `JWT_EXPIRE_DAYS` (7) with no refresh or revocation
+  path. A demoted teacher would keep their access for a week; the only remedy would be rotating
+  `JWT_SECRET_KEY`, logging out every user on the platform.
+- PG enum type — rejected: values can never be removed and asyncpg returns a `str` regardless.
+- `roles` lookup table — rejected: a JOIN on the hottest path for four values that never change.
+
+**Consequences:**
+- Role changes take effect on the next page load; there is no cache to invalidate, because
+  `authStore` never persists the user and re-fetches `/api/auth/me` every load.
+- `auth.py` needed no changes at all — `/auth/me` returns `current_user` verbatim.
+- Role is a **capability** (may this user open a class?), not group membership. Class membership
+  belongs in its own table, so one role column survives the class/homework phases: a student in
+  three classes is one `users` row and three `class_members` rows.
+- Migrations must be applied before the backend that reads them deploys, or every authenticated
+  request 500s and `fetchMe()` turns that into a silent logout. See `sysdoc/RUNBOOK.md`.
+- The frontend router guard is UX only. `authStore.user.role` is client state; `require_role` on
+  the backend is the boundary that holds.
+
+## 2026-07-16 — Session ownership captured at generate time, not scoring time
+
+**Context:** `persist.py` wrote a literal `None` into `game_sessions.user_id`, so completed games
+were never linked to the nurse who played them. Every planned per-user query — score history,
+class leaderboards, homework completion — joins that column and returned nothing.
+
+**Decision:** `GameSession` carries a `user_id`, set from `current_user` in
+`POST /api/scenario/generate` and read by `persist.py`. Identity rides the in-memory session
+object through the whole flow.
+
+**Alternatives considered:**
+- Authenticate `/score/evaluate` and take identity there — rejected as *less* correct, not just
+  bigger: the authoritative owner is whoever paid 30 credits at `/generate`. Reading identity at
+  scoring time would let another logged-in user POST a session id and claim someone else's game.
+- INSERT the row at `/generate` with `status='briefing'` and let `persist.py` upsert it — this is
+  the pre-6/11 architecture, and the old dump shows its cost: 97 of 155 rows were orphaned
+  `briefing` records. Also adds a DB write to the hot path.
+
+**Consequences:**
+- Sessions completed before this fix cannot be back-filled; per-user history starts here.
+- `game_sessions.user_id` stays nullable while those legacy NULL rows exist. Tighten it to
+  NOT NULL once they are cleaned up.
+- `persist.py`'s `except` now uses `log.exception`. The previous `log.error` hid the traceback,
+  which is why this survived from the module's first commit — worth remembering that the
+  best-effort persistence decision below is only safe if failures are actually visible.
 
 ## 2026-06-20 — Baseline HTTP security headers (per-layer) + self-hosted font
 

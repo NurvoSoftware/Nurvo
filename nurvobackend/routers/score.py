@@ -1,6 +1,5 @@
 """Score evaluation router."""
 
-import asyncio
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,7 +7,7 @@ from pydantic import BaseModel
 
 from db import get_pool
 from models.chat import SessionStatus
-from models.score import DimensionScores, LatestRecord, ScoreResult
+from models.score import LatestRecord, ScoreResult, legacy_dimensions
 from persist import save_completed_session
 from routers.deps import get_current_user
 from services.scoring_engine import evaluate_session
@@ -39,8 +38,10 @@ async def evaluate(request: ScoreEvaluateRequest) -> ScoreResult:
     session.status = SessionStatus.COMPLETED
     update_session(session)
 
-    # Persist to DB in the background — does not block the API response
-    asyncio.create_task(save_completed_session(session, score_result))
+    # Awaited, not fire-and-forget: the history page and the expert export read this
+    # row right after, and a detached task could still be running (or be dropped on
+    # shutdown). Persist stays best-effort — a DB error is logged, the score still returns.
+    await save_completed_session(session, score_result)
 
     return score_result
 
@@ -56,7 +57,8 @@ async def latest(current_user: dict = Depends(get_current_user)) -> LatestRecord
                    s.overall_score, s.level_label,
                    s.score_empathy, s.score_guided_questioning, s.score_family_calming,
                    s.score_info_gathering, s.score_response_fluency,
-                   s.improvements, s.sbar_analysis
+                   s.improvements, s.sbar_analysis,
+                   s.isbar_evaluation, s.jse_evaluation, s.coaching_summary
             FROM public.game_sessions g
             JOIN public.score_results s ON s.session_id = g.id
             WHERE g.user_id = $1 AND g.status = 'completed'
@@ -74,13 +76,10 @@ async def latest(current_user: dict = Depends(get_current_user)) -> LatestRecord
         completed_at=row["completed_at"],
         overall_score=row["overall_score"],
         level_label=row["level_label"],
-        dimension_scores=DimensionScores(
-            empathy=row["score_empathy"],
-            guided_questioning=row["score_guided_questioning"],
-            family_calming=row["score_family_calming"],
-            info_gathering=row["score_info_gathering"],
-            response_fluency=row["score_response_fluency"],
-        ),
+        dimension_scores=legacy_dimensions(row),
         improvements=row["improvements"],
         sbar_analysis=row["sbar_analysis"],
+        isbar_evaluation=row["isbar_evaluation"],
+        jse_evaluation=row["jse_evaluation"],
+        coaching_summary=row["coaching_summary"],
     )

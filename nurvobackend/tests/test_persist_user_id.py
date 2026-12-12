@@ -18,9 +18,22 @@ import uuid
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 import persist
+from main import app
 from models.chat import GameSession
+from models.scenario import (
+    ClinicalContext,
+    CorrectAnswers,
+    FamilyMember,
+    PainDetails,
+    PatientProfile,
+    Scenario,
+    VitalSigns,
+)
 from models.score import DimensionScores, ScoreResult
+from routers.deps import get_current_user
 
 _GAME_SESSIONS_INSERT = "INSERT INTO public.game_sessions"
 
@@ -57,10 +70,13 @@ class _FakePool:
         return _AsyncCtx(self._conn)
 
 
-def _make_session(session_id: str, user_id: str | None) -> GameSession:
+def _make_session(
+    session_id: str, user_id: str | None, assignment_id: str | None = None
+) -> GameSession:
     return GameSession(
         session_id=session_id,
         user_id=user_id,
+        assignment_id=assignment_id,
         scenario_data={
             "time_limit_seconds": 480,
             "patient_profile": {
@@ -143,6 +159,156 @@ class PersistUserIdTest(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIsNone(self._game_sessions_args(conn)[1])
+
+    async def test_assignment_id_is_written_as_uuid(self) -> None:
+        session_id = str(uuid.uuid4())
+        assignment_id = str(uuid.uuid4())
+        conn = _FakeConn()
+
+        with patch.object(persist, "get_pool", return_value=_FakePool(conn)):
+            await persist.save_completed_session(
+                _make_session(session_id, str(uuid.uuid4()), assignment_id),
+                _make_score(session_id),
+            )
+
+        # $3 is assignment_id, right after id ($1) and user_id ($2).
+        self.assertEqual(self._game_sessions_args(conn)[2], uuid.UUID(assignment_id))
+
+    async def test_free_practice_has_null_assignment_id(self) -> None:
+        session_id = str(uuid.uuid4())
+        conn = _FakeConn()
+
+        with patch.object(persist, "get_pool", return_value=_FakePool(conn)):
+            await persist.save_completed_session(
+                _make_session(session_id, str(uuid.uuid4())), _make_score(session_id)
+            )
+
+        self.assertIsNone(self._game_sessions_args(conn)[2])
+
+
+class _FakeCreditsConn:
+    """Stands in for the credits UPDATE ... RETURNING credits in /scenario/generate."""
+
+    async def fetchrow(self, sql: str, *args: object) -> dict:
+        return {"credits": 50}
+
+
+class _FakeCreditsPool:
+    def acquire(self) -> _AsyncCtx:
+        return _AsyncCtx(_FakeCreditsConn())
+
+
+def _valid_scenario() -> Scenario:
+    """Satisfies the Scenario validators: exactly 3 family members, at least one
+    sharing the patient's surname, and gendered names matching their relationship."""
+    return Scenario(
+        patient_profile=PatientProfile(
+            name="王大明",
+            age=68,
+            gender="男",
+            diagnosis="術後疼痛",
+            medications=[],
+            medical_history=[],
+            allergies=[],
+        ),
+        pain_details=PainDetails(
+            location="腹部",
+            severity=7,
+            type="刺痛",
+            duration="2 小時",
+            onset="手術後",
+            aggravating_factors=[],
+            relieving_factors=[],
+            associated_symptoms=[],
+        ),
+        clinical_context=ClinicalContext(
+            scenario_title="術後疼痛",
+            ward="7B",
+            bed="12-2",
+            hospital_day="術後第 1 天",
+            event="翻身後傷口疼痛加劇",
+            event_time="20 分鐘前",
+            vital_signs=VitalSigns(
+                temperature_c=36.8,
+                heart_rate=96,
+                respiratory_rate=20,
+                systolic_bp=132,
+                diastolic_bp=80,
+                spo2=97,
+            ),
+            key_findings=[],
+        ),
+        family_members=[
+            FamilyMember(
+                name="王小美",
+                gender="女",
+                relationship="女兒",
+                personality="焦慮",
+                emotional_state="擔心",
+                interjection_triggers=[],
+            ),
+            FamilyMember(
+                name="王志強",
+                gender="男",
+                relationship="兒子",
+                personality="理性",
+                emotional_state="冷靜",
+                interjection_triggers=[],
+            ),
+            FamilyMember(
+                name="李秀琴",
+                gender="女",
+                relationship="妻子",
+                personality="溫和",
+                emotional_state="疲憊",
+                interjection_triggers=[],
+            ),
+        ],
+        communication_challenges=[],
+        correct_answers=CorrectAnswers(
+            expected_info_gathered=[],
+            ideal_empathy_phrases=[],
+            ideal_questioning_sequence=[],
+            family_calming_strategies=[],
+        ),
+    )
+
+
+class ScenarioGenerateBindsOwnerTest(unittest.TestCase):
+    """The seam: /scenario/generate knows who paid, and must hand that identity to
+    the GameSession so it survives all the way to persist."""
+
+    def tearDown(self) -> None:
+        app.dependency_overrides.clear()
+
+    def test_generate_stores_authenticated_user_on_session(self) -> None:
+        user_id = str(uuid.uuid4())
+        session_id = str(uuid.uuid4())
+        captured: list[GameSession] = []
+
+        app.dependency_overrides[get_current_user] = lambda: {
+            "id": user_id,
+            "email": "nurse@example.com",
+            "name": "測試護理師",
+            "picture_url": None,
+            "credits": 80,
+        }
+
+        async def _fake_generate(difficulty: str, topic: str | None = None) -> tuple[str, Scenario]:
+            return session_id, _valid_scenario()
+
+        with (
+            patch("routers.scenario.get_pool", return_value=_FakeCreditsPool()),
+            patch("routers.scenario.generate_scenario", side_effect=_fake_generate),
+            patch("routers.scenario.create_session", side_effect=captured.append),
+        ):
+            response = TestClient(app).post(
+                "/api/scenario/generate", json={"difficulty": "medium"}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].user_id, user_id)
 
 
 class PersistFailureLoggingTest(unittest.IsolatedAsyncioTestCase):

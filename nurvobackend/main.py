@@ -8,9 +8,17 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import db
 from middleware.security_headers import SecurityHeadersMiddleware
-from routers import auth, scenario, chat, record, score, stt, history
+from routers import admin, assignments, auth, classes, scenario, chat, record, score, sessions, stt, history
 
 log = logging.getLogger(__name__)
+
+# The family-emotion trace is INFO. Under uvicorn the app's loggers have no handler,
+# so anything below WARNING is dropped unless it is given one here.
+chat.emotion_trace.setLevel(logging.INFO)
+chat.emotion_trace.propagate = False
+_trace_handler = logging.StreamHandler()
+_trace_handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(message)s"))
+chat.emotion_trace.addHandler(_trace_handler)
 
 
 @asynccontextmanager
@@ -42,11 +50,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(admin.router, prefix="/api")
+app.include_router(assignments.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
+app.include_router(classes.router, prefix="/api")
 app.include_router(scenario.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(record.router, prefix="/api")
 app.include_router(score.router, prefix="/api")
+app.include_router(sessions.router, prefix="/api")
 app.include_router(stt.router, prefix="/api")
 app.include_router(history.router, prefix="/api")
 

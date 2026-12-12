@@ -46,6 +46,7 @@ def _list_row(score: int) -> dict:
         "patient_diagnosis": "術後疼痛",
         "overall_score": score,
         "level_label": "良好",
+        "jse_total": None,
     }
 
 
@@ -72,6 +73,9 @@ def _detail_row() -> dict:
             k: {"rating": "partial", "feedback": "缺少建議"}
             for k in ("situation", "background", "assessment", "recommendation")
         },
+        "isbar_evaluation": None,
+        "jse_evaluation": None,
+        "coaching_summary": None,
     }
 
 
@@ -129,6 +133,45 @@ class HistoryRouteTest(unittest.TestCase):
 
         self.assertEqual(res.status_code, 200, res.text)
         self.assertIsNone(res.json()["score"]["sbar_analysis"])
+
+    def test_detail_of_new_rubric_session_has_isbar_jse_and_no_dimensions(self) -> None:
+        legacy = dict.fromkeys(
+            [
+                "score_empathy",
+                "score_guided_questioning",
+                "score_family_calming",
+                "score_info_gathering",
+                "score_response_fluency",
+                "sbar_analysis",
+            ]
+        )
+        row = {
+            **_detail_row(),
+            **legacy,
+            "strengths": [],
+            "improvements": [],
+            "key_moments": [],
+            "isbar_evaluation": {
+                k: {"score": 14, "feedback": "f", "total_score": 1} for k in ("I", "S", "B", "A", "R")
+            }
+            | {"hallucination_flags": ["WBC 15,800"], "total_score": 70},
+            "jse_evaluation": {
+                k: {"score": 3, "feedback": "f"}
+                for k in ("perspective_taking", "compassionate_care", "standing_in_shoes")
+            }
+            | {"total_score": 9},
+            "coaching_summary": {"strengths": "s", "actionable_improvements": "a"},
+        }
+
+        res = self._get(f"/api/history/{_SESSION_ID}", _FetchConn(row=row))
+
+        self.assertEqual(res.status_code, 200, res.text)
+        score = res.json()["score"]
+        self.assertIsNone(score["dimension_scores"])
+        self.assertEqual(score["isbar_evaluation"]["total_score"], 70)
+        self.assertEqual(score["isbar_evaluation"]["hallucination_flags"], ["WBC 15,800"])
+        self.assertEqual(score["jse_evaluation"]["total_score"], 9)
+        self.assertEqual(score["coaching_summary"]["actionable_improvements"], "a")
 
     def test_detail_of_someone_elses_session_is_404(self) -> None:
         res = self._get(f"/api/history/{_SESSION_ID}", _FetchConn(row=None))

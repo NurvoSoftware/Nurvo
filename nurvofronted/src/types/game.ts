@@ -1,8 +1,96 @@
+/** 'user' is the existing B2C client — the default every account starts on. */
+export type UserRole = 'user' | 'student' | 'teacher' | 'admin'
+
 export interface User {
   id: string
   email: string
   name: string | null
   picture_url: string | null
+  role: UserRole
+}
+
+/** A row in the admin user table — User plus the signup date, which only admins see. */
+export interface AdminUser extends User {
+  created_at: string
+}
+
+/** A class as its owning teacher sees it. */
+export interface TeacherClass {
+  id: string
+  name: string
+  description: string | null
+  invite_code: string
+  created_at: string
+  member_count: number
+}
+
+/** A class as a student who joined it sees it. */
+export interface StudentClass {
+  id: string
+  name: string
+  teacher_name: string | null
+  joined_at: string
+}
+
+/** A student in a teacher's roster. completed_count is bounded by joined_at. */
+export interface ClassRosterEntry {
+  id: string
+  name: string | null
+  email: string
+  joined_at: string
+  completed_count: number
+}
+
+/** What a teacher can download for a class. */
+export type ExportKind = 'gradebook' | 'transcripts' | 'handbook'
+
+/** A completed session in a history or roster-drilldown list. */
+export interface SessionSummary {
+  id: string
+  difficulty: ScenarioDifficulty
+  completed_at: string | null
+  overall_score: number
+  level_label: string
+}
+
+/** An assignment as its teacher sees it, with how many students have completed it. */
+export interface Assignment {
+  id: string
+  title: string
+  topic: string
+  difficulty: ScenarioDifficulty
+  due_at: string | null
+  created_at: string
+  completed_by: number
+}
+
+/** One student's progress on an assignment, in the teacher's completion view. */
+export interface AssignmentCompletion {
+  id: string
+  name: string | null
+  email: string
+  attempts: number
+  best_score: number | null
+}
+
+/** An assignment as an assigned student sees it, with their own progress. */
+export interface StudentAssignment {
+  id: string
+  title: string
+  topic: string
+  difficulty: ScenarioDifficulty
+  due_at: string | null
+  class_id: string
+  class_name: string
+  my_attempts: number
+  my_best_score: number | null
+}
+
+/** A student's own standing in a class — anonymized, only their own row. */
+export interface Leaderboard {
+  my_rank: number
+  total_students: number
+  my_best_score: number | null
 }
 
 export interface PatientProfile {
@@ -35,6 +123,27 @@ export interface FamilyMember {
   interjection_triggers: string[]
 }
 
+export interface VitalSigns {
+  temperature_c: number
+  heart_rate: number
+  respiratory_rate: number
+  systolic_bp: number
+  diastolic_bp: number
+  spo2: number
+}
+
+/** Ward/bed, the triggering event and latest vitals — what the ISBAR rubric checks the record against. */
+export interface ClinicalContext {
+  scenario_title: string
+  ward: string
+  bed: string
+  hospital_day: string
+  event: string
+  event_time: string
+  vital_signs: VitalSigns
+  key_findings: string[]
+}
+
 export interface CorrectAnswers {
   expected_info_gathered: string[]
   ideal_empathy_phrases: string[]
@@ -46,6 +155,7 @@ export interface Scenario {
   id: string
   patient_profile: PatientProfile
   pain_details: PainDetails
+  clinical_context?: ClinicalContext
   family_members: FamilyMember[]
   communication_challenges: string[]
   correct_answers: CorrectAnswers
@@ -124,16 +234,70 @@ export interface SbarAnalysis {
   recommendation: SbarItem
 }
 
+export interface IsbarItem {
+  score: number // 0-20
+  evidence_quotes: string[]
+  missing_elements: string[]
+  feedback: string
+}
+
+export type IsbarKey = 'I' | 'S' | 'B' | 'A' | 'R'
+
+/** ISBAR review of the nurse's record; total_score is computed by the server. */
+export type IsbarEvaluation = Record<IsbarKey, IsbarItem> & {
+  hallucination_flags: string[]
+  total_score: number // 0-100
+}
+
+export interface JseItem {
+  score: number // 1-5
+  positive_quotes: string[]
+  negative_quotes: string[]
+  feedback: string
+}
+
+export type JseKey = 'perspective_taking' | 'compassionate_care' | 'standing_in_shoes'
+
+/** Jefferson empathy (three core factors) judged from the dialogue. */
+export type JseEvaluation = Record<JseKey, JseItem> & { total_score: number } // 3-15
+
+export interface CoachingSummary {
+  strengths: string
+  actionable_improvements: string
+}
+
+/**
+ * New sessions carry isbar/jse/coaching (overall_score = ISBAR total); sessions scored
+ * before the ISBAR change carry dimension_scores instead. Views pick the layout by
+ * which is present.
+ */
 export interface ScoreResult {
   session_id: string
   overall_score: number
   level_label: string
-  dimension_scores: DimensionScores
+  dimension_scores: DimensionScores | null
   strengths: string[]
   improvements: string[]
   key_moments: KeyMoment[]
   sbar_analysis?: SbarAnalysis | null
+  isbar_evaluation?: IsbarEvaluation | null
+  jse_evaluation?: JseEvaluation | null
+  coaching_summary?: CoachingSummary | null
 }
+
+export const ISBAR_SECTIONS: { key: IsbarKey; label: string }[] = [
+  { key: 'I', label: '身分確認' },
+  { key: 'S', label: '現況' },
+  { key: 'B', label: '背景' },
+  { key: 'A', label: '評估' },
+  { key: 'R', label: '建議' },
+]
+
+export const JSE_FACETS: { key: JseKey; label: string }[] = [
+  { key: 'perspective_taking', label: '觀點取替' },
+  { key: 'compassionate_care', label: '慈悲關懷' },
+  { key: 'standing_in_shoes', label: '設身處地' },
+]
 
 export const DIMENSION_LABELS: Record<keyof DimensionScores, string> = {
   empathy: '同理心',
@@ -141,6 +305,15 @@ export const DIMENSION_LABELS: Record<keyof DimensionScores, string> = {
   family_calming: '家屬安撫',
   info_gathering: '資訊採集',
   response_fluency: '回應流暢度',
+}
+
+/** Legacy five-dimension scores as radar axes (0-100). */
+export function dimensionAxes(scores: DimensionScores): { label: string; value: number; max: number }[] {
+  return (Object.keys(DIMENSION_LABELS) as (keyof DimensionScores)[]).map((key) => ({
+    label: DIMENSION_LABELS[key],
+    value: scores[key],
+    max: 100,
+  }))
 }
 
 export const SBAR_SECTIONS: { key: keyof SbarAnalysis; letter: string; label: string }[] = [
@@ -163,9 +336,12 @@ export interface LatestRecord {
   completed_at: string
   overall_score: number
   level_label: string
-  dimension_scores: DimensionScores
+  dimension_scores: DimensionScores | null
   improvements: string[]
   sbar_analysis: SbarAnalysis | null
+  isbar_evaluation?: IsbarEvaluation | null
+  jse_evaluation?: JseEvaluation | null
+  coaching_summary?: CoachingSummary | null
 }
 
 /** One completed session in `GET /api/history` (newest first). */
@@ -177,6 +353,7 @@ export interface HistoryItem {
   patient_diagnosis: string
   overall_score: number
   level_label: string
+  jse_total?: number | null // null for sessions scored before the ISBAR change
 }
 
 /** `GET /api/history/{session_id}` — a past report with its full scorecard. */

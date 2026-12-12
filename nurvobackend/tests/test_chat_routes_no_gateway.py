@@ -15,20 +15,24 @@ from models.chat import GameSession
 from session_store import create_session, delete_session
 
 
-def _route_paths() -> set[str]:
-    """All registered route paths (HTTP + WebSocket)."""
-    return {getattr(route, "path", "") for route in app.routes}
+def _http_paths() -> set[str]:
+    """All registered HTTP route paths.
+
+    Read from the OpenAPI schema, not `app.routes`: newer FastAPI keeps an included
+    router as one nested entry there, so a flat walk of `app.routes` finds nothing.
+    """
+    return set(app.openapi()["paths"])
 
 
 class ChatRouteRegistrationTest(unittest.TestCase):
-    def test_path_based_chat_route_is_registered(self) -> None:
-        self.assertIn("/api/chat/{session_id}", _route_paths())
+    # That the gateway-only `/api/chat/ws` route is gone is shown by behaviour, in
+    # ChatWebSocketDirectConnectTest.test_legacy_ws_path_no_longer_requires_session_join.
 
-    def test_gateway_ws_route_is_removed(self) -> None:
-        self.assertNotIn("/api/chat/ws", _route_paths())
+    def test_path_based_chat_route_is_registered(self) -> None:
+        self.assertEqual(app.url_path_for("chat_websocket", session_id="abc"), "/api/chat/abc")
 
     def test_all_api_routers_still_mounted(self) -> None:
-        paths = _route_paths()
+        paths = _http_paths()
         self.assertTrue(any(p.startswith("/api/scenario") for p in paths))
         self.assertTrue(any(p.startswith("/api/record") for p in paths))
         self.assertTrue(any(p.startswith("/api/score") for p in paths))

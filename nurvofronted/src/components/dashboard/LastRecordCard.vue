@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { DIMENSION_LABELS, SBAR_RATING_LABEL, SBAR_SECTIONS } from '@/types/game'
+import { DIMENSION_LABELS, ISBAR_SECTIONS, SBAR_RATING_LABEL, SBAR_SECTIONS } from '@/types/game'
 import type { DimensionScores, LatestRecord } from '@/types/game'
 
 const props = defineProps<{
@@ -17,13 +17,32 @@ const completedDate = computed(() =>
   new Date(props.record.completed_at).toLocaleDateString('zh-TW', { month: 'long', day: 'numeric' }),
 )
 
+// ISBAR-scored sessions: weakest ISBAR section (of 20). Legacy: weakest dimension (of 100).
 const weakest = computed(() => {
-  const entries = Object.entries(props.record.dimension_scores) as [keyof DimensionScores, number][]
+  const isbar = props.record.isbar_evaluation
+  if (isbar) {
+    const sec = ISBAR_SECTIONS.reduce((min, cur) => (isbar[cur.key].score < isbar[min.key].score ? cur : min))
+    return { label: `${sec.key} ${sec.label}`, score: isbar[sec.key].score, max: 20 }
+  }
+  const entries = Object.entries(props.record.dimension_scores ?? {}) as [keyof DimensionScores, number][]
+  if (!entries.length) return null
   const [key, score] = entries.reduce((min, cur) => (cur[1] < min[1] ? cur : min))
-  return { label: DIMENSION_LABELS[key], score }
+  return { label: DIMENSION_LABELS[key], score, max: 100 }
 })
 
-const topImprovements = computed(() => props.record.improvements.slice(0, 3))
+// Identification always gets a line: a wrong bed or name is a patient-safety error,
+// so it should be visible even when another section scored lower.
+const identification = computed(() => {
+  const item = props.record.isbar_evaluation?.I
+  if (!item) return null
+  const advice = item.missing_elements.length ? `遺漏：${item.missing_elements.join('、')}` : item.feedback
+  return { score: item.score, advice }
+})
+
+// New-rubric records show the full coaching summary instead; this list is legacy only.
+const topImprovements = computed(() =>
+  props.record.coaching_summary ? [] : props.record.improvements.slice(0, 3),
+)
 
 const sbarGaps = computed(() => {
   const sbar = props.record.sbar_analysis
@@ -39,7 +58,7 @@ const sbarGaps = computed(() => {
   <router-link
     class="last-record"
     :to="{ name: 'history-detail', params: { sessionId: record.session_id } }"
-    :aria-label="`查看上次練習完整報告（${record.overall_score} 分，最需要加強：${weakest.label}）`"
+    :aria-label="`查看上次練習完整報告（${record.overall_score} 分${weakest ? `，最需要加強：${weakest.label}` : ''}）`"
   >
     <header class="last-record-head">
       <div>
@@ -48,17 +67,29 @@ const sbarGaps = computed(() => {
           {{ completedDate }} · {{ DIFFICULTY_LABEL[record.difficulty] }}難度 · {{ record.level_label }}
         </p>
       </div>
-      <p class="last-record-score">{{ record.overall_score }}<span>/100</span></p>
+      <p class="last-record-score">
+        <small v-if="record.isbar_evaluation">ISBAR </small>{{ record.overall_score }}<span>/100</span>
+        <small v-if="record.jse_evaluation" class="jse-total">同理心 {{ record.jse_evaluation.total_score }}/15</small>
+      </p>
     </header>
 
     <div class="last-record-body">
-      <div class="last-record-weakest">
+      <div v-if="weakest" class="last-record-weakest">
         <p class="block-label">最需要加強</p>
         <p class="weakest-name">{{ weakest.label }}</p>
-        <p class="weakest-score">{{ weakest.score }} 分</p>
+        <p class="weakest-score">{{ weakest.score }} / {{ weakest.max }} 分</p>
       </div>
 
       <div class="last-record-detail">
+        <div v-if="record.coaching_summary" class="last-record-summary">
+          <p class="block-label">本次總結</p>
+          <p><strong>亮點：</strong>{{ record.coaching_summary.strengths }}</p>
+          <p><strong>下次優先改進：</strong>{{ record.coaching_summary.actionable_improvements }}</p>
+        </div>
+        <p v-if="identification" class="last-record-identification">
+          <span class="identification-tag">I 身分確認 {{ identification.score }}/20</span>
+          {{ identification.advice }}
+        </p>
         <p v-if="topImprovements.length" class="block-label">這次可以注意</p>
         <ul v-if="topImprovements.length" class="last-record-improvements">
           <li v-for="(item, i) in topImprovements" :key="i">{{ item }}</li>
@@ -133,6 +164,29 @@ const sbarGaps = computed(() => {
   line-height: 1;
 }
 
+.last-record-identification {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #44403c;
+}
+
+.identification-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 700;
+}
+
+.last-record-score small {
+  font-size: 13px;
+  font-weight: 700;
+  color: #a8a29e;
+}
+
 .last-record-score span {
   font-size: 14px;
   font-weight: 600;
@@ -176,6 +230,23 @@ const sbarGaps = computed(() => {
 .last-record-detail {
   flex: 1;
   min-width: 0;
+}
+
+.last-record-summary {
+  margin-bottom: 10px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #334155;
+}
+
+.last-record-summary p:not(.block-label) {
+  margin: 0 0 4px;
+}
+
+.last-record-score .jse-total {
+  display: block;
+  margin-top: 4px;
+  text-align: right;
 }
 
 .last-record-improvements {

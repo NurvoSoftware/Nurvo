@@ -1,10 +1,22 @@
 import type {
+  AdminUser,
+  Assignment,
+  AssignmentCompletion,
+  ChatMessage,
+  ClassRosterEntry,
+  ExportKind,
   HistoryDetail,
   HistoryItem,
   LatestRecord,
+  Leaderboard,
   ScenarioDifficulty,
   ScenarioGenerateResponse,
   ScoreResult,
+  SessionSummary,
+  StudentAssignment,
+  StudentClass,
+  TeacherClass,
+  UserRole,
 } from '@/types/game'
 
 const API_BASE = '/api'
@@ -60,6 +72,23 @@ function createMockScenarioResponse(difficulty: ScenarioDifficulty = 'medium'): 
         relieving_factors: ['平躺休息'],
         associated_symptoms: ['焦慮', '冒冷汗'],
       },
+      clinical_context: {
+        scenario_title: '術後傷口疼痛與家屬擔憂',
+        ward: '7B',
+        bed: '12-2',
+        hospital_day: '腹部手術後第 1 天',
+        event: '翻身後右下腹傷口刺痛加劇，冒冷汗',
+        event_time: '20 分鐘前',
+        vital_signs: {
+          temperature_c: 37.2,
+          heart_rate: 98,
+          respiratory_rate: 20,
+          systolic_bp: 142,
+          diastolic_bp: 86,
+          spo2: 97,
+        },
+        key_findings: ['傷口敷料乾燥無滲血'],
+      },
       family_members: [
         {
           name: '王太太',
@@ -100,33 +129,39 @@ function createMockScenarioResponse(difficulty: ScenarioDifficulty = 'medium'): 
 }
 
 function createMockScoreResult(sessionId: string): ScoreResult {
+  const item = (score: number, feedback: string, quote: string, missing: string[] = []) => ({
+    score,
+    evidence_quotes: [quote],
+    missing_elements: missing,
+    feedback,
+  })
   return {
     session_id: sessionId,
-    overall_score: 82,
+    overall_score: 78,
     level_label: '良好',
-    dimension_scores: {
-      empathy: 84,
-      guided_questioning: 80,
-      family_calming: 78,
-      info_gathering: 85,
-      response_fluency: 81,
+    dimension_scores: null,
+    strengths: [],
+    improvements: [],
+    key_moments: [],
+    isbar_evaluation: {
+      I: item(18, '身分與床號完整。', '7B 12-2 床王先生'),
+      S: item(16, '有描述事件，但未寫發生時間。', '翻身後傷口刺痛加劇', ['事件發生時間']),
+      B: item(14, '缺少過敏史。', '腹部手術後第 1 天', ['過敏史']),
+      A: item(16, '生命徵象正確，評估判斷可再具體。', 'HR 98、BP 142/86'),
+      R: item(14, '建議方向正確，但未說明追蹤時間。', '建議通知醫師評估止痛藥', ['追蹤時間']),
+      hallucination_flags: [],
+      total_score: 78,
     },
-    strengths: ['能先同理病患不適', '有主動釐清疼痛位置與程度', '語句清楚、節奏穩定'],
-    improvements: ['可更早安撫家屬情緒', '可補問疼痛持續時間與緩解因子'],
-    key_moments: [
-      {
-        elapsed_seconds: 34,
-        message_id: 'mock-msg-1',
-        quality: 'good',
-        description: '第一時間先同理病患情緒，建立信任。',
-      },
-      {
-        elapsed_seconds: 96,
-        message_id: 'mock-msg-2',
-        quality: 'needs_improvement',
-        description: '家屬焦慮升高時，可先短句安撫再繼續提問。',
-      },
-    ],
+    jse_evaluation: {
+      perspective_taking: { score: 4, positive_quotes: ['您是不是很擔心傷口？'], negative_quotes: [], feedback: '能主動確認病患感受。' },
+      compassionate_care: { score: 3, positive_quotes: ['我幫您調整姿勢'], negative_quotes: [], feedback: '關懷到位但較少回應家屬情緒。' },
+      standing_in_shoes: { score: 3, positive_quotes: [], negative_quotes: ['先等一下'], feedback: '可多從病患角度說明下一步。' },
+      total_score: 10,
+    },
+    coaching_summary: {
+      strengths: '能先同理病患不適，並正確記錄生命徵象。',
+      actionable_improvements: '交班時補上過敏史與事件發生時間。',
+    },
   }
 }
 
@@ -225,13 +260,14 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export async function generateScenario(
   difficulty: ScenarioDifficulty = 'medium',
+  assignmentId?: string | null,
 ): Promise<ScenarioGenerateResponse> {
   if (USE_MOCK_API) {
     return createMockScenarioResponse(difficulty)
   }
   return request<ScenarioGenerateResponse>('/scenario/generate', {
     method: 'POST',
-    body: JSON.stringify({ difficulty }),
+    body: JSON.stringify({ difficulty, assignment_id: assignmentId ?? null }),
   })
 }
 
@@ -311,4 +347,131 @@ export async function fetchHistory(): Promise<HistoryItem[]> {
 
 export async function fetchHistoryDetail(sessionId: string): Promise<HistoryDetail> {
   return request<HistoryDetail>(`/history/${encodeURIComponent(sessionId)}`)
+}
+
+// --- Admin (role assignment) ---
+
+export async function listUsers(): Promise<AdminUser[]> {
+  return request<AdminUser[]>('/admin/users')
+}
+
+export async function updateUserRole(userId: string, role: UserRole): Promise<AdminUser> {
+  return request<AdminUser>(`/admin/users/${userId}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  })
+}
+
+// --- Classes (teacher) ---
+
+export async function createClass(name: string, description = ''): Promise<TeacherClass> {
+  return request<TeacherClass>('/classes/', {
+    method: 'POST',
+    body: JSON.stringify({ name, description }),
+  })
+}
+
+export async function listClasses(): Promise<TeacherClass[]> {
+  return request<TeacherClass[]>('/classes/')
+}
+
+export async function resetInvite(classId: string): Promise<TeacherClass> {
+  return request<TeacherClass>(`/classes/${classId}/reset-invite`, { method: 'POST' })
+}
+
+export async function classRoster(classId: string): Promise<ClassRosterEntry[]> {
+  return request<ClassRosterEntry[]>(`/classes/${classId}/students`)
+}
+
+export async function studentSessions(
+  classId: string,
+  studentId: string,
+): Promise<SessionSummary[]> {
+  return request<SessionSummary[]>(`/classes/${classId}/students/${studentId}/sessions`)
+}
+
+export async function createAssignment(
+  classId: string,
+  data: { title: string; topic: string; difficulty: ScenarioDifficulty; due_at?: string | null },
+): Promise<Assignment> {
+  return request<Assignment>(`/classes/${classId}/assignments`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function listAssignments(classId: string): Promise<Assignment[]> {
+  return request<Assignment[]>(`/classes/${classId}/assignments`)
+}
+
+export async function assignmentCompletion(
+  classId: string,
+  assignmentId: string,
+): Promise<AssignmentCompletion[]> {
+  return request<AssignmentCompletion[]>(
+    `/classes/${classId}/assignments/${assignmentId}/completion`,
+  )
+}
+
+// --- Classes (student) ---
+
+export async function joinClass(inviteCode: string): Promise<{ id: string; name: string }> {
+  return request('/classes/join', { method: 'POST', body: JSON.stringify({ invite_code: inviteCode }) })
+}
+
+export async function myClasses(): Promise<StudentClass[]> {
+  return request<StudentClass[]>('/classes/mine')
+}
+
+export async function myAssignments(): Promise<StudentAssignment[]> {
+  return request<StudentAssignment[]>('/assignments/mine')
+}
+
+export async function classLeaderboard(classId: string): Promise<Leaderboard> {
+  return request<Leaderboard>(`/classes/${classId}/leaderboard`)
+}
+
+/**
+ * Download a class export as a file. Separate from `request()` because that helper
+ * always parses the body as JSON, and this one comes back as a Word/Excel file.
+ * No retry: building the file is the expensive part, and the teacher can press again.
+ */
+export async function exportClass(
+  classId: string,
+  kind: ExportKind,
+  sessionIds: string[],
+  hideAi: boolean,
+): Promise<Blob> {
+  const token = localStorage.getItem('nurvo_token')
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}/classes/${classId}/export`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ kind, session_ids: sessionIds, hide_ai: hideAi }),
+    })
+  } catch {
+    throw new Error('無法連線至伺服器，請檢查網路連線')
+  }
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : null
+    throw new Error(detail ?? getErrorMessage(response.status))
+  }
+  return response.blob()
+}
+
+// --- Sessions (own history + transcript) ---
+
+export async function mySessions(): Promise<SessionSummary[]> {
+  return request<SessionSummary[]>('/sessions/mine')
+}
+
+export async function sessionTranscript(
+  sessionId: string,
+): Promise<{ session_id: string; chat_messages: ChatMessage[] }> {
+  return request(`/sessions/${sessionId}/transcript`)
 }

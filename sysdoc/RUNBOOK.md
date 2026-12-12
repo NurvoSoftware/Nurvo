@@ -72,6 +72,7 @@ Backend vars live in `nurvobackend/.env` (template: `nurvobackend/.env.example`)
 | `PROACTIVE_COOLDOWN_SECONDS` | no | `10` | Min gap between proactive events |
 | `PROACTIVE_ENDGAME_GUARD_SECONDS` | no | `30` | Suppress proactive speech near timeout |
 | `RECONNECT_GRACE_SECONDS` | no | `10` | WebSocket reconnect grace window |
+| `FAMILY_EMOTION_ENABLED` | no | `true` | Family emotion scores driven by the nurse's empathy behaviour. `false` = relatives behave as before the feature (takes effect for scenarios generated after a restart). Per-sentence trace: lines from `nurvo.family_emotion` in the backend log |
 | `DATABASE_URL` | yes | — | asyncpg connection string, e.g. `postgresql+asyncpg://postgres:1234@localhost:5432/nurvo` |
 | `GOOGLE_CLIENT_ID` | yes | — | OAuth 2.0 client ID from Google Cloud Console |
 | `GOOGLE_CLIENT_SECRET` | yes | — | OAuth 2.0 client secret from Google Cloud Console |
@@ -98,14 +99,63 @@ seed account. Nothing to run by hand; `down -v` then `up` re-seeds.
 **Non-Docker path** (pointing `DATABASE_URL` at your own Postgres): create the schema and apply the
 migrations manually:
 
-```sql
--- Run in pgAdmin or psql against the 'nurvo' database
--- Import nurvo_example.sql to create the schema, then apply any pending migrations:
-ALTER TABLE public.users ADD COLUMN IF NOT EXISTS password_hash character varying(255);
-ALTER TABLE public.game_sessions ALTER COLUMN user_id DROP NOT NULL;
-ALTER TABLE public.game_sessions ADD COLUMN IF NOT EXISTS chat_messages jsonb DEFAULT '[]'::jsonb NOT NULL;
-ALTER TABLE public.score_results ADD COLUMN IF NOT EXISTS sbar_analysis jsonb;  -- infra/db-init/04
+Create the schema from `nurvo_schema.sql` (pgAdmin or psql, against the `nurvo` database),
+then apply every migration in order.
+
+## Migrations
+
+Numbered plain SQL in `nurvobackend/migrations/`, applied by hand. No Alembic: it exists to
+autogenerate diffs from ORM models and this project has no ORM. Every file is idempotent
+(`IF EXISTS` / `IF NOT EXISTS`), so re-running is harmless — that is the tracking mechanism
+until there are enough of them to justify a `schema_migrations` table.
+
+```bash
+cd nurvobackend
+set -a; . ./.env; set +a
+PG_URL="${DATABASE_URL/postgresql+asyncpg:\/\//postgresql://}"
+
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/001_add_users_role.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/002_add_classes.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/003_add_assignments.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/004_isbar_jse.sql
+psql "$PG_URL" -v ON_ERROR_STOP=1 -f migrations/005_add_class_description.sql
 ```
+
+> **An existing Docker dev database needs this too.** `infra/db-init/` only runs on an empty
+> volume, so a volume created before a migration was added never gets it. Either reset
+> (`down -v`, losing local data) or apply the file to the running container:
+> `docker exec -i nurvo-db psql -U nurvo -d nurvo -v ON_ERROR_STOP=1 < nurvobackend/migrations/005_add_class_description.sql`
+> Without `005`, creating or listing a class fails (`column "description" does not exist`).
+
+> `004` (ISBAR/JSE scoring) assumes `infra/db-init/04-sbar-analysis.sql` has run — the score
+> INSERT still lists `sbar_analysis`. A database missing it fails every persist (logged, but
+> the session is lost), so apply that first if `score_results.sbar_analysis` is absent.
+
+> **Apply migrations before deploying the backend that reads them.** Ship `001` after the
+> code and every authenticated request 500s on `UndefinedColumnError` — which `/auth/me`
+> turns into a silent logout for every user on the platform. The reverse order is safe:
+> queries all use explicit column lists, so a new column is invisible to a running backend.
+
+Migrations are **not** auto-applied on startup. `main.py`'s lifespan catches DB errors and
+degrades to running without persistence, so a failed DDL would vanish exactly the way the
+`persist.py` bug did.
+
+> Nothing enforces that a migration was run. This section used to carry three loose `ALTER`
+> statements; two of them had reached the database and one (`users.password_hash`) had not,
+> which is why `POST /auth/login` was 500ing. `001` folds that fix in.
+
+### Make the first admin
+
+Roles are assigned at `/admin`, which only an admin can reach — so the first one is made by
+hand. This is deliberately not in a migration: migrations are environment-independent and
+committed to git; a personal email address is neither.
+
+```sql
+UPDATE public.users SET role = 'admin' WHERE email = 'you@example.com';
+```
+
+Then reload the app — `authStore` re-fetches `/api/auth/me` on every load, so the new role
+takes effect immediately with no logout and no token refresh.
 
 **Production:** run `infra/db-init/04-sbar-analysis.sql` once before deploying the SBAR release —
 `persist.py` writes `sbar_analysis`, and without the column every completed-session write fails
@@ -115,9 +165,29 @@ ALTER TABLE public.score_results ADD COLUMN IF NOT EXISTS sbar_analysis jsonb;  
 
 ### Run tests
 ```bash
-cd nurvobackend && pytest          # backend unit tests (gender/voice/websocket)
+# Backend — plain unittest; pytest is not a dependency. tests/ has no __init__.py,
+# so `unittest discover` cannot import it; run the files directly.
+cd nurvobackend
+for f in tests/test_*.py; do PYTHONPATH=. python "$f"; done
+
+# Integration tests hit a real database and skip themselves if none is reachable.
+# They create throwaway rows and delete them; safe against the local dev DB.
+for f in tests/integration/test_*.py; do PYTHONPATH=. python "$f"; done
+
 cd nurvofronted && npm run test:unit   # frontend Vitest
 ```
+
+> Class exports need `python-docx` and `openpyxl` (in `requirements.txt` since the export
+> feature). An environment built before that must `pip install -r requirements.txt` again, or
+> the backend fails at import (`routers/classes.py` loads the builders) and
+> `tests/test_export_builders.py` cannot run.
+
+> Known failure: `src/__tests__/LevelSelectView.spec.ts` collects **0 tests** and errors on
+> Windows with `Received 'file:///Nurvo_logo.png'`. Components referencing that public asset
+> (`NavBar`, `LoginView`, `AuthCallbackView`) cannot be transformed under vitest, because
+> `fileURLToPath('file:///Nurvo_logo.png')` has no drive letter and throws. The file has
+> therefore never run. `routerRoleGuard.spec.ts` works around it by stubbing the two
+> components it pulls in; a real fix belongs in the vitest/vite asset config.
 
 ### Run linter / type-check
 ```bash
@@ -125,6 +195,13 @@ cd nurvofronted && npm run type-check   # vue-tsc
 cd nurvofronted && npm run lint         # eslint + oxlint + prettier
 # Backend: ruff (per agentkit .claude/rules), e.g. `ruff check nurvobackend`
 ```
+
+### CI
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`: the backend
+unit test files (`tests/test_*.py`, Python 3.11, placeholder env values) and the frontend
+type check + vitest (Node 20). It does **not** run `tests/integration/` (needs Postgres), the
+linters, or a Docker build — run those locally. `main` has no branch protection, so a red
+check does not block a merge by itself.
 
 ### Deploy
 ```bash

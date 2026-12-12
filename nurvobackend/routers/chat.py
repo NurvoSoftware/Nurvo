@@ -22,9 +22,13 @@ from services.conversation_engine import (
     maybe_family_interjection,
     maybe_proactive_speak,
 )
+from services.family_emotion import apply_signal, judge_nurse_message
 from session_store import get_session, update_session
 
 logger = logging.getLogger(__name__)
+# One line per nurse sentence: what was read and how the family scores moved. Never the
+# sentence itself. main.py gives this logger a handler (it is INFO, which uvicorn drops).
+emotion_trace = logging.getLogger("nurvo.family_emotion")
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -78,6 +82,62 @@ async def _send_audio_when_ready(
 
 def _ws_error(message: str) -> dict:
     return {"type": "error", "message": message, "retryable": False}
+
+
+_EMOTION_TARGETS = ("patient", "family_0", "family_1", "family_2")
+
+
+def _apply_emotion_signal(session: GameSession, target: str, signal: dict[str, str] | None) -> None:
+    """signal is None when the reading failed: nobody moves, and the trace says so."""
+    before = session.family_emotion
+    if signal is not None:
+        session.family_emotion = apply_signal(before, target, signal)
+    emotion_trace.info(
+        "session_id=%s nurse_turn=%d target=%s %s scores %s -> %s",
+        session.session_id,
+        sum(1 for message in session.conversation_history if message.sender == "nurse"),
+        target,
+        "reading=failed" if signal is None else " ".join(f"{factor}={label}" for factor, label in signal.items()),
+        before,
+        session.family_emotion,
+    )
+
+
+async def _reply_with_emotion(session: GameSession, content: str, target: str) -> tuple[str, str]:
+    """The NPC reply, after reading the nurse's sentence for its effect on the family.
+
+    A sentence only counts once its reply exists. When the reply fails the nurse is told to
+    try again, and counting the failed attempt would count the resend twice.
+    """
+    if not session.family_emotion or target not in _EMOTION_TARGETS:
+        return await get_npc_response(session, content, target)
+
+    # The sentence was appended just before this call; it is not its own context.
+    history = session.conversation_history[:-1]
+    if target != "patient":
+        # A relative's reply must already reflect what was just said to them.
+        before = session.family_emotion
+        _apply_emotion_signal(session, target, await judge_nurse_message(history, content, target))
+        try:
+            return await get_npc_response(session, content, target)
+        except BaseException:
+            session.family_emotion = before
+            emotion_trace.info(
+                "session_id=%s target=%s reply failed, scores back to %s", session.session_id, target, before
+            )
+            raise
+
+    # The patient's reply does not depend on the family scores, so the reading runs
+    # alongside it. The scores are needed for the interjection check that follows, so
+    # the reply is held until the reading ends (at most its own timeout).
+    reading = asyncio.create_task(judge_nurse_message(history, content, target))
+    try:
+        reply = await get_npc_response(session, content, target)
+    except BaseException:
+        reading.cancel()
+        raise
+    _apply_emotion_signal(session, target, await reading)
+    return reply
 
 
 def _threshold_for_streak(streak: int) -> int:
@@ -313,7 +373,7 @@ async def _run_chat_session(ws: WebSocket, session_id: str) -> None:
                 await _send_json(ws, {"type": "typing", "sender": target})
 
                 try:
-                    npc_text, sender = await get_npc_response(session, content, target)
+                    npc_text, sender = await _reply_with_emotion(session, content, target)
                 except Exception:
                     logger.exception("NPC response failed session_id=%s", session_id)
                     await _send_json(

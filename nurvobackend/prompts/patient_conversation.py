@@ -14,6 +14,8 @@ def build_patient_prompt(
     aggravating_factors: list[str],
     relieving_factors: list[str],
     associated_symptoms: list[str],
+    event: str = "",
+    event_time: str = "",
 ) -> str:
     aggravating = "、".join(aggravating_factors) if aggravating_factors else "不確定"
     relieving = "、".join(relieving_factors) if relieving_factors else "不確定"
@@ -32,6 +34,10 @@ def build_patient_prompt(
 - 年齡：{age}歲
 - 性別：{gender}
 - 診斷：{diagnosis}
+
+## 剛剛發生的事（{event_time}）
+{event or "（無特殊事件）"}
+你親身經歷了這件事，被問到時可以用自己的話描述；你不知道自己的生命徵象數值。
 
 ## 疼痛狀況（你知道但不會主動全部說出來）
 - 位置：{pain_location}

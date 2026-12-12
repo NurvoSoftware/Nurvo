@@ -77,6 +77,13 @@ GOOGLE_REDIRECT_URI: str = os.getenv(
 )
 FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
 JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "")
+if not JWT_SECRET_KEY:
+    raise RuntimeError(
+        "JWT_SECRET_KEY is not set. HS256 signs and verifies with an empty key just "
+        "fine, so anyone could forge a token for any user — including an admin. "
+        "Set it in nurvobackend/.env; generate one with:\n"
+        '  python -c "import secrets; print(secrets.token_urlsafe(32))"'
+    )
 JWT_EXPIRE_DAYS: int = int(os.getenv("JWT_EXPIRE_DAYS", "7"))
 
 
@@ -91,3 +98,7 @@ PROACTIVE_IDLE_THRESHOLDS: list[int] = _parse_thresholds(os.getenv("PROACTIVE_ID
 PROACTIVE_COOLDOWN_SECONDS: int = int(os.getenv("PROACTIVE_COOLDOWN_SECONDS", "10"))
 PROACTIVE_ENDGAME_GUARD_SECONDS: int = int(os.getenv("PROACTIVE_ENDGAME_GUARD_SECONDS", "30"))
 RECONNECT_GRACE_SECONDS: int = int(os.getenv("RECONNECT_GRACE_SECONDS", "10"))
+
+# Family emotion scores driven by JSE behaviour in the nurse's sentences. Off = the
+# family behaves exactly as before the feature existed.
+FAMILY_EMOTION_ENABLED: bool = os.getenv("FAMILY_EMOTION_ENABLED", "true").lower() in ("1", "true", "yes", "on")

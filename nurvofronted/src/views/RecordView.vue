@@ -104,11 +104,9 @@ onMounted(() => {
           <div class="record-textarea-card__header">
             <span class="record-textarea-card__label">&#x1F4DD; 評估摘要</span>
           </div>
-          <textarea
-            v-model="content"
-            class="record-textarea"
-            placeholder="請描述病患的疼痛狀況、位置、程度、持續時間、你的評估與護理計畫..."
-          ></textarea>
+          <!-- Outside the textbox so it stays visible while the student writes -->
+          <p class="record-guide">💡 記得依 ISBAR 結構撰寫交班紀錄</p>
+          <textarea v-model="content" class="record-textarea" placeholder="在此輸入交班紀錄"></textarea>
           <div class="record-textarea-card__footer">
             <span class="record-textarea-card__hint">請輸入內容</span>
             <span
@@ -320,6 +318,19 @@ onMounted(() => {
   font-weight: 600;
   color: var(--nurvo-text-primary);
 }
+
+.record-guide {
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--nurvo-surface);
+  border-bottom: 1px solid var(--nurvo-border-light);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--nurvo-text-secondary);
+}
+
+
+
 
 .record-textarea {
   display: block;

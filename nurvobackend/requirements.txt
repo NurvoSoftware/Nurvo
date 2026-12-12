@@ -12,3 +12,6 @@ passlib[bcrypt]>=1.7.4
 # Pin bcrypt to a passlib-1.7.4-compatible release: bcrypt>=4.1 removed
 # `__about__.__version__` (which passlib reads), breaking password hash/verify.
 bcrypt==4.0.1
+# Class exports: the expert handbook / transcripts (.docx) and the gradebook (.xlsx).
+python-docx>=1.1.0
+openpyxl>=3.1.0

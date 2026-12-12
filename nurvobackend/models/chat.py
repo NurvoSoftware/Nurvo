@@ -27,6 +27,7 @@ class ChatMessage(BaseModel):
 class GameSession(BaseModel):
     session_id: str
     user_id: str | None = None  # Owner, captured at /scenario/generate; None for legacy sessions
+    assignment_id: str | None = None  # Set when playing an assignment; None for free practice
     scenario_data: dict  # Raw scenario dict for flexibility
     conversation_history: list[ChatMessage] = []
     current_target: str = "patient"
@@ -34,6 +35,9 @@ class GameSession(BaseModel):
     status: SessionStatus = SessionStatus.BRIEFING
     patient_system_prompt: str = ""
     family_system_prompts: list[str] = []
+    # One 0-10 emotion score per family member (see services/family_emotion.py).
+    # Empty = the feature is off for this session.
+    family_emotion: list[int] = []
     last_interjecting_family_index: int = -1
     last_activity_at: datetime | None = None
     is_user_active: bool = False
