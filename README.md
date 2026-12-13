@@ -5,14 +5,14 @@
 Nurvo is a web-based training game for nurse-patient communication. A nurse plays through an AI-generated pain-assessment scenario, talking by voice or text (in Traditional Chinese) with one AI patient and three AI family members, then writes a nursing record and receives an LLM-graded scorecard. It is a team project built for TPIsoftware's OpenTPI open-source program, and TPIsoftware showcased it at COMPUTEX 2026 (Taipei, May 2026) as an open-source digiRunner use case. The digiRunner API gateway, which then sat between nginx and FastAPI, was removed in June 2026; the frontend nginx now proxies REST and WebSocket traffic directly to FastAPI.
 
 **Key features**
-- Scenario generation with GPT-4o at three difficulty levels (easy, medium, hard); a DALL·E 3 ward background image is generated asynchronously and polled by the client.
+- Scenario generation with GPT-4o at three difficulty levels (easy, medium, hard); a ward background image (OpenAI image model) is generated asynchronously and polled by the client.
 - WebSocket chat (`/api/chat/{session_id}`): the nurse picks one or more characters (or all of them) as targets with @mention chips; family members can interject, and NPCs speak up on their own when the nurse stays idle.
 - Voice input and output: ElevenLabs Scribe transcribes the nurse's speech; ElevenLabs TTS voices each NPC, choosing a voice by role and gender when those voice IDs are configured and falling back to a default voice otherwise.
 - GPT-4o scoring on five weighted dimensions (empathy 20%, guided questioning 25%, family calming 15%, information gathering 25%, response fluency 15%), shown on a results dashboard with a radar chart.
 - Google OAuth or email/password login (custom JWT on PostgreSQL) and best-effort storage of completed sessions.
 - Baseline HTTP security headers (CSP, HSTS, COOP/COEP/CORP and others) set in both nginx and a FastAPI middleware, added in response to an HCL AppScan web-security scan.
 
-**Tech stack:** Vue 3, TypeScript, Vite, Pinia, PrimeVue · FastAPI (Python 3.11), asyncpg, PostgreSQL · OpenAI GPT-4o (scenarios, scoring), gpt-4.1-mini (NPC dialogue, configurable), DALL·E 3 · ElevenLabs TTS and Scribe · nginx, Docker Compose · Vitest, pytest.
+**Tech stack:** Vue 3, TypeScript, Vite, Pinia, PrimeVue · FastAPI (Python 3.11), asyncpg, PostgreSQL · OpenAI GPT-4o (scenarios, scoring), gpt-4.1-mini (NPC dialogue, configurable), gpt-image-2.6-flare (background) · ElevenLabs TTS and Scribe · nginx, Docker Compose · Vitest, pytest.
 
 **Status:** MVP. Live game state is kept in memory and lost when the backend restarts, completed sessions are not yet linked to user accounts, self-service sign-up is not built, and the interface is Traditional Chinese only. There is no CI; tests are run by hand, and the last recorded run (2026-06-20) had 29 backend tests passing and one pre-existing frontend failure (`LevelSelectView.spec.ts`).
 
@@ -55,7 +55,7 @@ flowchart TB
 * **前端 (Frontend):** Vue.js 3, Vite, TypeScript
 * **後端 (Backend):** FastAPI (Python)
 * **語音 (Voice):** ElevenLabs TTS、ElevenLabs Scribe（語音轉文字）
-* **人工智慧 (AI):** OpenAI GPT-4o（情境與評分）、gpt-4.1-mini（對話預設，可調整）、DALL·E 3（病房背景圖，非同步產生）
+* **人工智慧 (AI):** OpenAI GPT-4o（情境與評分）、gpt-4.1-mini（對話預設，可調整）、gpt-image-2.6-flare（病房背景圖，非同步產生）
 * **資料庫與認證 (DB & Auth):** PostgreSQL + 自建 JWT（Google OAuth / Email 登入）；進行中的對局存於記憶體，完成後寫入 DB
 
 ## 快速啟動 (Docker)
@@ -108,7 +108,7 @@ docker compose -f ./infra/docker-compose.yml down
 ## 遊戲與 API 行為（摘要）
 
 * **情境難度**：`POST /api/scenario/generate` 可帶 `{"difficulty":"easy"|"medium"|"hard"}`；伺服器依難度覆寫每局秒數（例如 easy 600／medium 480／hard 360，實際以後端 `TIME_LIMIT_BY_DIFFICULTY` 為準）。
-* **背景圖**：DALL·E 在產生情境後**背景非同步**產圖；前端以 `GET /api/scenario/{session_id}/background` 輪詢，就緒後再顯示 URL。
+* **背景圖**：OpenAI 圖像模型在產生情境後**背景非同步**產圖；前端以 `GET /api/scenario/{session_id}/background` 輪詢，就緒後顯示回傳的圖片。
 * **即時聊天 WebSocket**：連上 `ws://<主機>/api/chat/{session_id}`（session_id 帶在路徑上，連線後即開始對話），之後於同一連線傳 `nurse_message`、`activity` 等訊息。
 
 ## 本地開發啟動 (無 Docker)

@@ -10,10 +10,10 @@ from openai import AsyncOpenAI
 from pydantic import ValidationError
 
 from config import (
-    DALLE_MODEL,
-    DALLE_QUALITY,
-    DALLE_SIZE,
-    DALLE_TIMEOUT,
+    IMAGE_MODEL,
+    IMAGE_QUALITY,
+    IMAGE_SIZE,
+    IMAGE_TIMEOUT,
     OPENAI_API_KEY,
     OPENAI_MODEL,
     OPENAI_TIMEOUT,
@@ -27,10 +27,18 @@ _MAX_SCENARIO_ATTEMPTS = 2
 _client = AsyncOpenAI(api_key=OPENAI_API_KEY)
 _logger = logging.getLogger(__name__)
 
-# Tracks in-flight DALL-E tasks and their resolved URLs, keyed by session_id.
-# Entries are never evicted (MVP memory is negligible: ~100 bytes per session).
+# GPT image models return the image itself, never a URL. It is handed to the browser as
+# a data URL, so ask for a compressed JPEG: a PNG this size is a few MB, which is heavy
+# to hold per session and close to the response-size cap of serverless hosts.
+_IMAGE_OUTPUT_FORMAT = "jpeg"
+_IMAGE_OUTPUT_COMPRESSION = 80
+
+# Tracks in-flight image tasks and their resolved data URLs, keyed by session_id.
+# A data URL is a few hundred KB, so only the newest results are kept: the client
+# fetches its image once, during the briefing, right after it is generated.
+_MAX_STORED_IMAGES = 50
 _pending: set[str] = set()
-_image_results: dict[str, str | None] = {}
+_image_results: dict[str, str] = {}
 
 _BACKGROUND_PROMPT = (
     "A realistic, warm hospital ward interior scene. "
@@ -112,27 +120,27 @@ async def _generate_scenario_text(difficulty: str, topic: str | None = None) -> 
 
 
 async def _generate_background_image() -> str | None:
-    """Call DALL-E 3 to generate a hospital ward background image.
+    """Ask the image model for a hospital ward background image.
 
-    Returns the image URL on success, or None on failure. Never raises —
+    Returns the image as a data URL on success, or None on failure. Never raises —
     image generation is best-effort, frontend falls back to the static
     hospital_bg.jpg when this returns None.
     """
     try:
         response = await _client.images.generate(
-            model=DALLE_MODEL,
+            model=IMAGE_MODEL,
             prompt=_BACKGROUND_PROMPT,
-            size=DALLE_SIZE,
-            quality=DALLE_QUALITY,
+            size=IMAGE_SIZE,
+            quality=IMAGE_QUALITY,
+            output_format=_IMAGE_OUTPUT_FORMAT,
+            output_compression=_IMAGE_OUTPUT_COMPRESSION,
             n=1,
-            timeout=DALLE_TIMEOUT,
+            timeout=IMAGE_TIMEOUT,
         )
-        img = response.data[0]
-        if img.url:
-            return img.url
-        if img.b64_json:
-            return f"data:image/png;base64,{img.b64_json}"
-        return None
+        if not response.data or not response.data[0].b64_json:
+            _logger.warning("Image generation returned no image data")
+            return None
+        return f"data:image/{_IMAGE_OUTPUT_FORMAT};base64,{response.data[0].b64_json}"
     except Exception as exc:
         _logger.warning("Image generation failed: %s", exc)
         return None
@@ -141,18 +149,21 @@ async def _generate_background_image() -> str | None:
 async def _store_background_image(session_id: str) -> None:
     """Background task: generate image and store result in _image_results."""
     url = await _generate_background_image()
-    _image_results[session_id] = url
+    if url is not None:
+        _image_results[session_id] = url
+        while len(_image_results) > _MAX_STORED_IMAGES:
+            del _image_results[next(iter(_image_results))]  # dicts keep insertion order
     _pending.discard(session_id)
 
 
 def start_background_image(session_id: str) -> None:
-    """Fire DALL-E generation as a non-blocking asyncio task."""
+    """Fire image generation as a non-blocking asyncio task."""
     _pending.add(session_id)
     asyncio.create_task(_store_background_image(session_id))
 
 
 def get_background_image_status(session_id: str) -> tuple[bool, str | None]:
-    """Return (is_pending, url). is_pending=True means DALL-E is still running."""
+    """Return (is_pending, url). is_pending=True means the image is still being generated."""
     if session_id in _pending:
         return True, None
     return False, _image_results.get(session_id)
@@ -161,7 +172,7 @@ def get_background_image_status(session_id: str) -> tuple[bool, str | None]:
 async def generate_scenario(
     difficulty: str = "medium", topic: str | None = None
 ) -> tuple[str, Scenario]:
-    """Generate scenario text via GPT-4o and kick off DALL-E in the background.
+    """Generate scenario text via GPT-4o and kick off the background image.
 
     topic, when set (assignment-driven play), steers the scenario's subject.
     """

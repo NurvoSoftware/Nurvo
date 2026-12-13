@@ -19,7 +19,7 @@
 - **Database & Authentication**: **PostgreSQL** (`asyncpg`) for user accounts and completed-session persistence; auth is custom JWT (Google OAuth + email/password), **not** Supabase. Live game state stays in-memory; only *completed* sessions are written to the DB.
 - **Voice Synthesis (TTS)**: [Eleven Labs](https://elevenlabs.io/)
 - **Speech-to-Text (STT)**: Eleven Labs Scribe API (`/api/stt`); user-facing error messages are generic; detailed errors are logged server-side only.
-- **LLM / AI Model**: [OpenAI GPT-4o](https://platform.openai.com/) for scenario JSON and NPC dialogue; **DALL·E 3** for optional ward background images (async; clients poll for readiness).
+- **LLM / AI Model**: [OpenAI GPT-4o](https://platform.openai.com/) for scenario JSON and NPC dialogue; an **OpenAI image model** for optional ward background images (async; clients poll for readiness).
 ## 3. Architecture
 
 The frontend nginx reverse-proxies `/api/*` (REST) and `/api/chat/{session_id}` (WebSocket) directly to FastAPI at `http://backend:8000`.
@@ -47,7 +47,7 @@ flowchart TB
 - **Scenarios**  
   - `POST /api/scenario/generate` with body `{ "difficulty": "easy" | "medium" | "hard" }` (default `medium`).  
   - LLM returns a structured pain-assessment scenario; the server **overrides** `time_limit_seconds` from server-side per-difficulty map (`TIME_LIMIT_BY_DIFFICULTY`).  
-  - Background image generation runs **asynchronously** after session creation; `GET /api/scenario/{session_id}/background` returns `{ "status": "pending" | "ready", "url": ... }` until the DALL·E task completes.
+  - Background image generation runs **asynchronously** after session creation; `GET /api/scenario/{session_id}/background` returns `{ "status": "pending" | "ready", "url": ... }` until the image task completes.
 - **Chat (WebSocket)**  
   - `GET ws://<host>/api/chat/{session_id}` — `session_id` is carried in the path; the session loop starts on connect (no handshake frame).  
   - After connecting, the client sends `nurse_message` / `activity` frames on the same connection.  
@@ -63,7 +63,7 @@ flowchart TB
 1. Procedurally generated **pain assessment** nursing scenarios (Traditional Chinese) with three family members and communication challenges.  
 2. Per-game **difficulty** (easy / medium / hard) affecting prompt guidance and enforced **time limit** (seconds) on the server.  
 3. **Voice**: ElevenLabs TTS for patient/family lines; Scribe for nurse speech input.  
-4. **LLM-driven** NPC replies and family interjections; optional **DALL·E** background with client polling.  
+4. **LLM-driven** NPC replies and family interjections; optional generated background with client polling.  
 5. **WebSocket** chat with timer updates over the path-based `/api/chat/{session_id}` endpoint.  
 6. **Nursing record** submission and scoring flow (per existing routers / stores).
 

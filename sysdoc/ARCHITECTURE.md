@@ -8,6 +8,35 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-12-13 — Acceptance site on Vercel: both halves in one project, state still in memory
+
+**Context:** The customer needed a public address to check the real product (AI replies,
+grading, class data). The only hosted site was a separate frontend-only copy with fake data
+that had drifted from this repository.
+
+**Decision:** Deploy this repository as two Vercel services in one project (`vercel.json`):
+the Vite build and the FastAPI app, with `/api/*` routed to the backend. The SPA already calls
+same-origin `/api` for HTTP and WebSocket, so no application code changed. A new Postgres
+(Neon) holds only test accounts. Live game state stays in process memory.
+
+**Alternatives considered:**
+- Frontend on Vercel, backend on a separate host — steadier backend (one long-lived process),
+  but a second platform and cross-origin setup for a short-lived check.
+- Move live sessions to a shared store first — the right fix for real use, but a larger
+  change with its own spec; it would have delayed the check by more than the check is worth.
+- Keep updating the fake-data copy — no AI cost, but it cannot show what the customer is
+  buying and has to be re-synced by hand.
+
+**Consequences:**
+- One address, no CORS, same headers as nginx (repeated in `vercel.json` — two copies to keep
+  in step).
+- The platform contradicts the in-memory session store: a second instance, a recycled
+  instance or the 300 s WebSocket limit can lose a game. It held for single-player checks;
+  it is not a production target (see RUNBOOK → Vercel acceptance site).
+- Vercel runs Python 3.12 and unpinned dependencies; Docker and CI run 3.11.
+- Revisit when: a class must use it at once, or it is needed past a short acceptance period —
+  then live sessions go to a shared store or the backend moves to a single long-lived host.
+
 ## 2026-12-12 — Family emotion: a model reads the behaviour, code decides the effect
 
 **Context:** Whether a relative calmed down was left to the NPC model re-reading the transcript
@@ -390,6 +419,10 @@ status flips from `pending` to `ready`.
 - Adds a small polling loop on the client; the image may be briefly absent.
 - Revisit if: more async assets appear (then a generic job/notification channel beats per-asset
   polling).
+- 2026-12-13: DALL·E 3 was retired by OpenAI (2026-05-12); the model is now
+  `gpt-image-2.6-flare`. The flow above is unchanged, but GPT image models return the image
+  itself instead of a hosted URL, so the poll response now carries a compressed-JPEG data URL
+  (the frontend already displayed whatever string it was given).
 
 ## ~2026 — Gender-aware ElevenLabs voice selection with fallback chain
 

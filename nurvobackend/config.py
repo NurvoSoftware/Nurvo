@@ -59,10 +59,13 @@ OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o")
 OPENAI_CONVERSATION_MODEL: str = os.getenv("OPENAI_CONVERSATION_MODEL", "gpt-4.1-mini")
 OPENAI_TIMEOUT: int = int(os.getenv("OPENAI_TIMEOUT", "30"))
 
-DALLE_MODEL: str = os.getenv("DALLE_MODEL", "dall-e-3")
-DALLE_SIZE: str = os.getenv("DALLE_SIZE", "1792x1024")
-DALLE_QUALITY: str = os.getenv("DALLE_QUALITY", "standard")
-DALLE_TIMEOUT: int = int(os.getenv("DALLE_TIMEOUT", "60"))
+# Background image. Renamed from DALLE_* when DALL·E 3 was retired (2026-05-12): the old
+# values (1792x1024, standard) are rejected by the GPT image models, so a leftover
+# DALLE_* line in an existing .env is deliberately ignored.
+IMAGE_MODEL: str = os.getenv("IMAGE_MODEL", "gpt-image-2.6-flare")
+IMAGE_SIZE: str = os.getenv("IMAGE_SIZE", "1536x1024")
+IMAGE_QUALITY: str = os.getenv("IMAGE_QUALITY", "medium")
+IMAGE_TIMEOUT: int = int(os.getenv("IMAGE_TIMEOUT", "60"))
 
 ELEVENLABS_TTS_MODEL: str = os.getenv("ELEVENLABS_TTS_MODEL", "eleven_flash_v2_5")
 

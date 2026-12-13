@@ -1,0 +1,11 @@
+# Upload only what the two services need. When this file exists the Vercel CLI no
+# longer reads .gitignore, so secrets, data dumps and build output are excluded here again.
+/*
+!/vercel.json
+!/nurvofronted
+!/nurvobackend
+.env
+.env.*
+*.sql
+**/__pycache__
+nurvofronted/dist

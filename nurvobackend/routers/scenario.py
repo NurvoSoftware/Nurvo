@@ -27,7 +27,7 @@ class GenerateScenarioRequest(BaseModel):
 
 @router.get("/{session_id}/background")
 async def get_scenario_background(session_id: str) -> dict:
-    """Poll for the DALL-E background image. Returns status=pending until ready."""
+    """Poll for the generated background image. Returns status=pending until ready."""
     is_pending, url = get_background_image_status(session_id)
     if is_pending:
         return {"status": "pending", "url": None}
