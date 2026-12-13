@@ -57,7 +57,9 @@ class StartScoresAtGenerationTest(unittest.TestCase):
         self.assertEqual(get_session(self.session_id).family_emotion, [])
 
 
-class ChatUpdatesEmotionTest(unittest.TestCase):
+class _ChatSessionCase(unittest.TestCase):
+    """A live session with scores; no tests of its own."""
+
     def setUp(self) -> None:
         self.client = TestClient(app)
         self.session_id = f"emotion-chat-{uuid.uuid4()}"
@@ -77,6 +79,8 @@ class ChatUpdatesEmotionTest(unittest.TestCase):
             ),
         )
 
+
+class ChatUpdatesEmotionTest(_ChatSessionCase):
     def _say(self, content: str, target: str, *, judge, reply, interjection=None) -> list[dict]:
         """Send one nurse sentence; return the messages up to and including the reply or error."""
         received: list[dict] = []
@@ -229,6 +233,118 @@ class ChatUpdatesEmotionTest(unittest.TestCase):
         judge.assert_not_awaited()
         self.assertEqual(received[-1]["type"], "error")
         self.assertEqual(get_session(self.session_id).family_emotion, [6, 6, 6])
+
+
+class GroupSentenceTest(_ChatSessionCase):
+    """One sentence said to several people at once: recorded once, read and answered per person."""
+
+    def _say_to(
+        self, content: str, targets: list[str], *, judge, reply, interjection=None, answers: int | None = None
+    ) -> list[dict]:
+        """Send one sentence to `targets`; return the messages up to `answers` replies or errors
+        (default: one per target)."""
+        received: list[dict] = []
+        with (
+            patch.object(chat_router, "judge_nurse_message", judge),
+            patch.object(chat_router, "get_npc_response", reply),
+            patch.object(chat_router, "get_npc_audio", AsyncMock(return_value="audio")),
+            patch.object(
+                chat_router,
+                "maybe_family_interjection",
+                interjection or AsyncMock(return_value=("", False, -1)),
+            ),
+        ):
+            with self.client.websocket_connect(f"/api/chat/{self.session_id}") as ws:
+                ws.receive_json()  # timer_update
+                ws.send_text(
+                    json.dumps({"type": "nurse_message", "content": content, "targets": targets}, ensure_ascii=False)
+                )
+                answered = 0
+                while answered < (len(targets) if answers is None else answers):
+                    message = ws.receive_json()
+                    received.append(message)
+                    if message["type"] in ("npc_message", "error"):
+                        answered += 1
+        return received
+
+    @staticmethod
+    def _echo_reply() -> AsyncMock:
+        return AsyncMock(side_effect=lambda _session, _content, target: (f"{target} 回話", target))
+
+    def test_sentence_is_recorded_once_and_read_for_each_target(self) -> None:
+        self._create([6, 6, 6])
+        judge = AsyncMock(return_value=_COLD)
+        self._say_to("規定就是這樣，請配合。", ["family_1", "patient"], judge=judge, reply=self._echo_reply())
+
+        history = get_session(self.session_id).conversation_history
+        self.assertEqual([m.sender for m in history if m.sender == "nurse"], ["nurse"])
+        # Read once per target, each against the conversation before the sentence.
+        self.assertEqual([call.args[2] for call in judge.await_args_list], ["patient", "family_1"])
+        self.assertEqual([call.args[0] for call in judge.await_args_list], [[], []])
+        # Cold to the patient raises everyone; cold to family_1 raises family_1 again.
+        self.assertEqual(get_session(self.session_id).family_emotion, [7, 8, 7])
+
+    def test_targets_reply_in_a_fixed_order_and_see_earlier_replies(self) -> None:
+        self._create([6, 6, 6])
+        seen: list[tuple[str, list[str]]] = []
+
+        async def reply(session: GameSession, _content: str, target: str) -> tuple[str, str]:
+            seen.append((target, [m.sender for m in session.conversation_history]))
+            return f"{target} 回話", target
+
+        received = self._say_to("大家好", ["family_2", "family_0", "patient"],
+                                judge=AsyncMock(return_value=NO_SIGNAL), reply=reply)
+
+        self.assertEqual([m["sender"] for m in received if m["type"] == "npc_message"],
+                         ["patient", "family_0", "family_2"])
+        self.assertEqual(seen, [
+            ("patient", ["nurse"]),
+            ("family_0", ["nurse", "patient"]),
+            ("family_2", ["nurse", "patient", "family_0"]),
+        ])
+
+    def test_one_failed_reply_does_not_stop_the_others_and_does_not_count(self) -> None:
+        self._create([8, 8, 8])
+
+        async def reply(_session: GameSession, _content: str, target: str) -> tuple[str, str]:
+            if target == "family_0":
+                raise RuntimeError("model down")
+            return "謝謝你", target
+
+        received = self._say_to("我看得出來您們很擔心", ["family_0", "family_1"],
+                                judge=AsyncMock(return_value=_WARM), reply=reply)
+
+        self.assertEqual([m["type"] for m in received if m["type"] in ("npc_message", "error")],
+                         ["error", "npc_message"])
+        # The nurse is told who did not answer.
+        self.assertIn("家屬1", next(m["message"] for m in received if m["type"] == "error"))
+        # Only family_1's reading counts: family_0's reply failed.
+        self.assertEqual(get_session(self.session_id).family_emotion, [8, 6, 8])
+
+    def test_no_interjection_check_when_several_people_are_addressed(self) -> None:
+        self._create([6, 6, 6])
+        interjection = AsyncMock(return_value=("", False, -1))
+        self._say_to("請問哪裡痛？", ["patient", "family_0"], judge=AsyncMock(return_value=NO_SIGNAL),
+                     reply=self._echo_reply(), interjection=interjection)
+
+        interjection.assert_not_awaited()
+
+    def test_interjection_is_still_checked_when_only_the_patient_is_addressed(self) -> None:
+        self._create([6, 6, 6])
+        interjection = AsyncMock(return_value=("", False, -1))
+        self._say_to("請問哪裡痛？", ["patient"], judge=AsyncMock(return_value=NO_SIGNAL),
+                     reply=self._echo_reply(), interjection=interjection)
+
+        interjection.assert_awaited_once()
+
+    def test_unknown_targets_are_dropped(self) -> None:
+        self._create([6, 6, 6])
+        judge = AsyncMock(return_value=NO_SIGNAL)
+        received = self._say_to("喂", ["family_9", "patient", "patient"], judge=judge, reply=self._echo_reply(),
+                                answers=1)
+
+        self.assertEqual([m["sender"] for m in received if m["type"] == "npc_message"], ["patient"])
+        self.assertEqual([call.args[2] for call in judge.await_args_list], ["patient"])
 
 
 if __name__ == "__main__":

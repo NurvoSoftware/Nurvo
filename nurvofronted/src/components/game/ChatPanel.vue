@@ -198,16 +198,18 @@ function handleSend(): void {
     targets = ['patient']
   }
 
+  const startedAt = chatStore.startedAt
   chatStore.addMessage({
     id: `nurse-${Date.now()}`,
     sender: 'nurse',
     content,
     timestamp: new Date().toISOString(),
-    elapsed_seconds: 0,
+    elapsed_seconds: startedAt === null ? 0 : (Date.now() - startedAt) / 1000,
     is_interjection: false,
   })
 
-  targets.forEach(t => sendMessage(t, content))
+  // One send for all targets: the sentence is recorded once, like a group chat.
+  sendMessage(targets, content)
   inputText.value = ''
   markTypingEnd()
 }
@@ -321,6 +323,7 @@ onBeforeUnmount(() => {
         {{ genderAvatar(fm.gender) }} {{ fm.name }}
       </button>
     </div>
+    <p class="tab-hint">可複選，再點一次取消</p>
 
     <!-- Messages area -->
     <div ref="messagesContainer" class="messages-area">
@@ -455,6 +458,15 @@ onBeforeUnmount(() => {
   background: var(--nurvo-primary);
   color: white;
   border-color: var(--nurvo-primary);
+}
+
+.tab-hint {
+  margin: 0;
+  padding: 4px 12px 6px;
+  font-size: 10px;
+  color: var(--nurvo-text-muted);
+  background: rgba(255, 255, 255, 0.18);
+  flex-shrink: 0;
 }
 
 /* Messages area */

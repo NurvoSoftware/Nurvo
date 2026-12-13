@@ -19,6 +19,7 @@ from config import (
     OPENAI_TIMEOUT,
 )
 from models.scenario import Scenario
+from prompts.background_image import build_background_image_prompt
 from prompts.scenario_generation import TIME_LIMIT_BY_DIFFICULTY, build_scenario_generation_prompt
 
 _MAX_SCENARIO_ATTEMPTS = 2
@@ -39,18 +40,6 @@ _IMAGE_OUTPUT_COMPRESSION = 80
 _MAX_STORED_IMAGES = 50
 _pending: set[str] = set()
 _image_results: dict[str, str] = {}
-
-_BACKGROUND_PROMPT = (
-    "A realistic, warm hospital ward interior scene. "
-    "An elderly patient is resting peacefully in a hospital bed, "
-    "wearing a light hospital gown, with medical equipment visible nearby. "
-    "Three family members are gathered around the bedside showing care and concern, "
-    "some standing and some seated. "
-    "Soft natural lighting comes through a large window, creating a calm supportive atmosphere. "
-    "Pale blue walls, clean tiled floor, curtains partially drawn. "
-    "Taiwanese hospital setting. Photorealistic cinematic wide-angle shot. "
-    "No text, no labels, no watermarks, no on-screen captions."
-)
 
 
 def _norm_difficulty(difficulty: str) -> str:
@@ -119,8 +108,8 @@ async def _generate_scenario_text(difficulty: str, topic: str | None = None) -> 
     )
 
 
-async def _generate_background_image() -> str | None:
-    """Ask the image model for a hospital ward background image.
+async def _generate_background_image(prompt: str) -> str | None:
+    """Ask the image model for the ward background described by `prompt`.
 
     Returns the image as a data URL on success, or None on failure. Never raises —
     image generation is best-effort, frontend falls back to the static
@@ -129,7 +118,7 @@ async def _generate_background_image() -> str | None:
     try:
         response = await _client.images.generate(
             model=IMAGE_MODEL,
-            prompt=_BACKGROUND_PROMPT,
+            prompt=prompt,
             size=IMAGE_SIZE,
             quality=IMAGE_QUALITY,
             output_format=_IMAGE_OUTPUT_FORMAT,
@@ -146,9 +135,9 @@ async def _generate_background_image() -> str | None:
         return None
 
 
-async def _store_background_image(session_id: str) -> None:
+async def _store_background_image(session_id: str, prompt: str) -> None:
     """Background task: generate image and store result in _image_results."""
-    url = await _generate_background_image()
+    url = await _generate_background_image(prompt)
     if url is not None:
         _image_results[session_id] = url
         while len(_image_results) > _MAX_STORED_IMAGES:
@@ -156,10 +145,10 @@ async def _store_background_image(session_id: str) -> None:
     _pending.discard(session_id)
 
 
-def start_background_image(session_id: str) -> None:
-    """Fire image generation as a non-blocking asyncio task."""
+def start_background_image(session_id: str, scenario: Scenario) -> None:
+    """Fire generation of this scenario's background as a non-blocking asyncio task."""
     _pending.add(session_id)
-    asyncio.create_task(_store_background_image(session_id))
+    asyncio.create_task(_store_background_image(session_id, build_background_image_prompt(scenario)))
 
 
 def get_background_image_status(session_id: str) -> tuple[bool, str | None]:
@@ -179,7 +168,7 @@ async def generate_scenario(
     try:
         scenario = await _generate_scenario_text(difficulty, topic)
         session_id = str(uuid.uuid4())
-        start_background_image(session_id)
+        start_background_image(session_id, scenario)
         return session_id, scenario
 
     except HTTPException:

@@ -10,6 +10,9 @@ export const useChatStore = defineStore('chat', () => {
   // Fed by the @ dropdown, the tab buttons, and scene-character clicks.
   const selectedTargetIds = ref<TargetId[]>([])
   const errorMessage = ref<string>('')
+  // When the current conversation began (ms). The nurse's own messages are stamped
+  // with the seconds since then, to sit on the same clock as the server's replies.
+  const startedAt = ref<number | null>(null)
 
   function addMessage(message: ChatMessage) {
     messages.value.push(message)
@@ -55,6 +58,7 @@ export const useChatStore = defineStore('chat', () => {
 
   function clearMessages() {
     messages.value = []
+    startedAt.value = Date.now()
     typingIndicator.value = null
     errorMessage.value = ''
   }
@@ -81,6 +85,7 @@ export const useChatStore = defineStore('chat', () => {
     typingIndicator.value = null
     selectedTargetIds.value = []
     errorMessage.value = ''
+    startedAt.value = null
   }
 
   return {
@@ -89,6 +94,7 @@ export const useChatStore = defineStore('chat', () => {
     typingIndicator,
     selectedTargetIds,
     errorMessage,
+    startedAt,
     addMessage,
     setMessageAudio,
     addTarget,

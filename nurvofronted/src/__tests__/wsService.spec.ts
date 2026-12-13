@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { connect, disconnect } from '@/services/wsService'
+import { connect, disconnect, sendMessage } from '@/services/wsService'
 import { useChatStore } from '@/stores/chatStore'
 
 class FakeWebSocket {
@@ -59,6 +59,20 @@ describe('wsService', () => {
     disconnect()
   })
 
+  it('sends a sentence for several targets as one frame', () => {
+    connect('session-123')
+    const socket = FakeWebSocket.instances[0]!
+    socket.sent = []
+
+    sendMessage(['patient', 'family_1'], '請問哪裡痛？')
+
+    expect(socket.sent).toEqual([
+      JSON.stringify({ type: 'nurse_message', targets: ['patient', 'family_1'], content: '請問哪裡痛？' }),
+    ])
+
+    disconnect()
+  })
+
   it('clears typing and exposes server errors when an NPC response fails', () => {
     connect('session-123')
 
@@ -72,6 +86,24 @@ describe('wsService', () => {
 
     expect(chatStore.typingIndicator).toBeNull()
     expect(chatStore.errorMessage).toBe('NPC 回應暫時無法產生，請稍後再試。')
+
+    disconnect()
+  })
+
+  it('keeps a failed reply visible when the next person in a group answers', () => {
+    connect('session-123')
+
+    const socket = FakeWebSocket.instances[0]!
+    const chatStore = useChatStore()
+
+    socket.onmessage?.({
+      data: JSON.stringify({ type: 'error', message: '家屬1 暫時無法回應，請稍後再試。' }),
+    } as MessageEvent)
+    socket.onmessage?.({
+      data: JSON.stringify({ type: 'npc_message', sender: 'family_1', content: '好', message_id: 'm2', elapsed_seconds: 3 }),
+    } as MessageEvent)
+
+    expect(chatStore.errorMessage).toBe('家屬1 暫時無法回應，請稍後再試。')
 
     disconnect()
   })

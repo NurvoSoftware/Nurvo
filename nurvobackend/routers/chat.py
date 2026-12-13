@@ -85,6 +85,30 @@ def _ws_error(message: str) -> dict:
 
 
 _EMOTION_TARGETS = ("patient", "family_0", "family_1", "family_2")
+# Everyone a nurse sentence can be said to, in the order they answer a group sentence.
+_TARGET_ORDER = _EMOTION_TARGETS
+
+
+def _display_name(session: GameSession, target: str) -> str:
+    """How the nurse knows `target`: '病患', or the relative's name (家屬N if unknown)."""
+    if target == "patient":
+        return "病患"
+    index = int(target.split("_")[1])
+    members = session.scenario_data.get("family_members", [])
+    member = members[index] if isinstance(members, list) and index < len(members) else None
+    name = member.get("name") if isinstance(member, dict) else None
+    return name or f"家屬{index + 1}"
+
+
+def _targets_of(data: dict) -> list[str]:
+    """Who a nurse sentence is said to, in answering order, without duplicates or unknown names.
+
+    Clients send `targets` (a list); a single `target` is still accepted.
+    """
+    requested = data.get("targets")
+    if not isinstance(requested, list):
+        requested = [data.get("target", "patient")]
+    return [target for target in _TARGET_ORDER if target in requested]
 
 
 def _apply_emotion_signal(session: GameSession, target: str, signal: dict[str, str] | None) -> None:
@@ -103,17 +127,19 @@ def _apply_emotion_signal(session: GameSession, target: str, signal: dict[str, s
     )
 
 
-async def _reply_with_emotion(session: GameSession, content: str, target: str) -> tuple[str, str]:
+async def _reply_with_emotion(
+    session: GameSession, content: str, target: str, history: list[ChatMessage]
+) -> tuple[str, str]:
     """The NPC reply, after reading the nurse's sentence for its effect on the family.
 
-    A sentence only counts once its reply exists. When the reply fails the nurse is told to
-    try again, and counting the failed attempt would count the resend twice.
+    history is the conversation before the sentence: the reading's context, the same for
+    every target of a group sentence. A sentence only counts once its reply exists. When
+    the reply fails the nurse is told to try again, and counting the failed attempt would
+    count the resend twice.
     """
     if not session.family_emotion or target not in _EMOTION_TARGETS:
         return await get_npc_response(session, content, target)
 
-    # The sentence was appended just before this call; it is not its own context.
-    history = session.conversation_history[:-1]
     if target != "patient":
         # A relative's reply must already reflect what was just said to them.
         before = session.family_emotion
@@ -326,10 +352,13 @@ async def _run_chat_session(ws: WebSocket, session_id: str) -> None:
                 continue
 
             content = data.get("content", "").strip()
-            target = data.get("target", "patient")
+            targets = _targets_of(data)
 
             if not content:
                 await _send_json(ws, _ws_error("Empty message content"))
+                continue
+            if not targets:
+                await _send_json(ws, _ws_error("Unknown message target"))
                 continue
 
             session = get_session(session_id)
@@ -363,49 +392,58 @@ async def _run_chat_session(ws: WebSocket, session_id: str) -> None:
                     timestamp=datetime.now(timezone.utc),
                     elapsed_seconds=elapsed,
                 )
+                # Recorded once however many people it is said to, like a group chat.
                 session.conversation_history.append(nurse_chat)
-                session.current_target = target
+                session.current_target = targets[0]
                 session.proactive_streak = 0
                 session.is_user_active = False
                 session.last_activity_at = datetime.now(timezone.utc)
                 update_session(session)
+                history_before = session.conversation_history[:-1]
 
-                await _send_json(ws, {"type": "typing", "sender": target})
+                # Each target is read and answers in turn, and sees the replies before theirs.
+                # One failed reply is reported and skipped; the others still answer.
+                replied: list[str] = []
+                for target in targets:
+                    await _send_json(ws, {"type": "typing", "sender": target})
 
-                try:
-                    npc_text, sender = await _reply_with_emotion(session, content, target)
-                except Exception:
-                    logger.exception("NPC response failed session_id=%s", session_id)
-                    await _send_json(
-                        ws,
-                        _ws_error("NPC 回應暫時無法產生，請稍後再試。"),
+                    try:
+                        npc_text, sender = await _reply_with_emotion(session, content, target, history_before)
+                    except Exception:
+                        logger.exception("NPC response failed session_id=%s target=%s", session_id, target)
+                        await _send_json(
+                            ws,
+                            _ws_error(f"{_display_name(session, target)} 暫時無法回應，請稍後再試。"),
+                        )
+                        continue
+
+                    elapsed = _elapsed_seconds(session.start_time)
+                    npc_msg_id = str(uuid.uuid4())
+
+                    npc_chat = ChatMessage(
+                        id=npc_msg_id,
+                        sender=sender,
+                        content=npc_text,
+                        timestamp=datetime.now(timezone.utc),
+                        elapsed_seconds=elapsed,
                     )
-                    continue
+                    session.conversation_history.append(npc_chat)
+                    session.last_activity_at = datetime.now(timezone.utc)
+                    update_session(session)
 
-                elapsed = _elapsed_seconds(session.start_time)
-                npc_msg_id = str(uuid.uuid4())
+                    await _send_json(ws, {
+                        "type": "npc_message",
+                        "sender": sender,
+                        "content": npc_text,
+                        "message_id": npc_msg_id,
+                        "elapsed_seconds": elapsed,
+                    })
+                    schedule_audio(session, npc_msg_id, sender, npc_text)
+                    replied.append(target)
 
-                npc_chat = ChatMessage(
-                    id=npc_msg_id,
-                    sender=sender,
-                    content=npc_text,
-                    timestamp=datetime.now(timezone.utc),
-                    elapsed_seconds=elapsed,
-                )
-                session.conversation_history.append(npc_chat)
-                session.last_activity_at = datetime.now(timezone.utc)
-                update_session(session)
-
-                await _send_json(ws, {
-                    "type": "npc_message",
-                    "sender": sender,
-                    "content": npc_text,
-                    "message_id": npc_msg_id,
-                    "elapsed_seconds": elapsed,
-                })
-                schedule_audio(session, npc_msg_id, sender, npc_text)
-
-                if target == "patient":
+                # Said to several people, the relatives already answer; only a sentence to
+                # the patient alone may draw an interjection.
+                if targets == ["patient"] and replied:
                     interjection_text, did_interject, family_index = await maybe_family_interjection(session)
 
                     if did_interject:

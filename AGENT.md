@@ -61,7 +61,7 @@ You are acting as an expert Full Stack Developer specializing in **Vue 3**, **Ty
 ## 8. WebSocket Chat Protocol
 - Browser endpoint: `ws://host/api/chat/{session_id}` (`session_id` is carried in the path; the session loop starts on connect, no handshake frame).
 - **Client → Server**：
-    - `{ type: "nurse_message", target: "patient"|"family_0"|"family_1"|"family_2", content: "..." }`
+    - `{ type: "nurse_message", targets: ["patient"|"family_0"|"family_1"|"family_2", ...], content: "..." }`：一句話可同時對多人說（群組聊天）。後端只記一筆；名單依「病患→家屬1→家屬2→家屬3」順序逐一判斷家屬情緒並回話，後面的人看得到前面的回話；某人回話失敗只對那人送 `error`，其他人照常。只有單獨對病患說時才檢查家屬插話。舊格式 `target: "..."`（單一對象）仍接受。
     - `{ type: "activity", kind: "typing_start"|"typing_end"|"audio_start"|"audio_end"|"connection_resumed" }`：通知後端使用者活動狀態，暫停或恢復閒置偵測。
 - **Server → Client**：
     - `{ type: "npc_message", sender, content, message_id, elapsed_seconds, is_interjection?, is_proactive? }`

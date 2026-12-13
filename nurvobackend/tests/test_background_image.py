@@ -9,7 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import config
+from prompts.background_image import build_background_image_prompt
 from services import scenario_generator
+from tests.test_no_credits import _scenario
 
 
 def _fake_client(*, b64: str | None = "QUJD", error: Exception | None = None) -> SimpleNamespace:
@@ -23,7 +25,7 @@ def _fake_client(*, b64: str | None = "QUJD", error: Exception | None = None) ->
 
 def _generate(client: SimpleNamespace) -> str | None:
     with patch.object(scenario_generator, "_client", client):
-        return asyncio.run(scenario_generator._generate_background_image())
+        return asyncio.run(scenario_generator._generate_background_image("a ward"))
 
 
 class ImageSettingsTest(unittest.TestCase):
@@ -53,7 +55,7 @@ class BackgroundImageStoreTest(unittest.TestCase):
         with patch.object(
             scenario_generator, "_generate_background_image", AsyncMock(return_value=result)
         ):
-            asyncio.run(scenario_generator._store_background_image(session_id))
+            asyncio.run(scenario_generator._store_background_image(session_id, "a ward"))
 
     def test_pending_until_stored_then_ready_with_the_image(self) -> None:
         scenario_generator._pending.add("s1")
@@ -78,6 +80,22 @@ class BackgroundImageStoreTest(unittest.TestCase):
         self.assertEqual(scenario_generator.get_background_image_status("s2"), (False, "data:s2"))
         self.assertEqual(scenario_generator.get_background_image_status("s3"), (False, "data:s3"))
 
+    def test_the_scenario_being_played_is_described(self) -> None:
+        generate = AsyncMock(return_value="data:image/jpeg;base64,QUJD")
+
+        async def start_and_finish() -> None:
+            scenario_generator.start_background_image("s1", _scenario())
+            for _ in range(3):
+                await asyncio.sleep(0)
+
+        with patch.object(scenario_generator, "_generate_background_image", generate):
+            asyncio.run(start_and_finish())
+
+        generate.assert_awaited_once_with(build_background_image_prompt(_scenario()))
+        self.assertEqual(
+            scenario_generator.get_background_image_status("s1"), (False, "data:image/jpeg;base64,QUJD")
+        )
+
 
 class BackgroundImageRequestTest(unittest.TestCase):
     def test_request_uses_image_settings_and_asks_for_compressed_jpeg(self) -> None:
@@ -98,7 +116,7 @@ class BackgroundImageRequestTest(unittest.TestCase):
         self.assertEqual(kwargs["n"], 1)
         self.assertEqual(kwargs["output_format"], "jpeg")
         self.assertTrue(50 <= kwargs["output_compression"] < 100, kwargs["output_compression"])
-        self.assertEqual(kwargs["prompt"], scenario_generator._BACKGROUND_PROMPT)
+        self.assertEqual(kwargs["prompt"], "a ward")
         # Retired with the DALL·E models; the current ones reject it.
         self.assertNotIn("response_format", kwargs)
 

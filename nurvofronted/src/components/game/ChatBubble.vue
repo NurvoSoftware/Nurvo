@@ -40,7 +40,7 @@ const senderAvatar = computed(() => {
 })
 
 const formattedTime = computed(() => {
-  const totalSeconds = props.message.elapsed_seconds
+  const totalSeconds = Math.floor(props.message.elapsed_seconds)
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = totalSeconds % 60
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`

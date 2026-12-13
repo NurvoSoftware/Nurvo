@@ -77,7 +77,8 @@ function handleMessage(event: MessageEvent) {
         audio_base64: data.audio_base64,
       }
       chatStore.setTyping(null)
-      chatStore.clearError()
+      // The error stays: in a group sentence, the next person answering must not hide
+      // that someone before them failed. Sending the next sentence clears it.
       chatStore.addMessage(message)
       break
     }
@@ -161,26 +162,28 @@ export function sendActivity(kind: WsActivityKind): void {
   ws.send(JSON.stringify(payload))
 }
 
-export function sendMessage(target: 'patient' | FamilySender, content: string) {
+export function sendMessage(targets: ('patient' | FamilySender)[], content: string) {
   const chatStore = useChatStore()
   chatStore.clearError()
 
   if (USE_MOCK_API) {
-    chatStore.setTyping(target)
-
-    const delayMs = 500 + Math.floor(Math.random() * 500)
-    setTimeout(() => {
-      const message: ChatMessage = {
-        id: randomId('mock-reply'),
-        sender: target,
-        content: createMockReply(target, content),
-        timestamp: new Date().toISOString(),
-        elapsed_seconds: 0,
-        is_interjection: isFamilySender(target) && Math.random() > 0.6,
-      }
-      chatStore.setTyping(null)
-      chatStore.addMessage(message)
-    }, delayMs)
+    // Like the server: one reply per target, in turn.
+    targets.forEach((target, turn) => {
+      const delayMs = (turn + 1) * 800
+      setTimeout(() => {
+        const message: ChatMessage = {
+          id: randomId('mock-reply'),
+          sender: target,
+          content: createMockReply(target, content),
+          timestamp: new Date().toISOString(),
+          elapsed_seconds: 0,
+          is_interjection: isFamilySender(target) && Math.random() > 0.6,
+        }
+        chatStore.setTyping(targets[turn + 1] ?? null)
+        chatStore.addMessage(message)
+      }, delayMs)
+    })
+    chatStore.setTyping(targets[0] ?? null)
 
     return
   }
@@ -192,7 +195,7 @@ export function sendMessage(target: 'patient' | FamilySender, content: string) {
 
   const payload: WsNurseMessage = {
     type: 'nurse_message',
-    target,
+    targets,
     content,
   }
 
