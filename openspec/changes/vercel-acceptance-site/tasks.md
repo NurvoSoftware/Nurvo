@@ -15,5 +15,5 @@
 - [x] 3.1 Student account: two short real games through the API (hard, and an assignment), early record submit, grade report. Not done in a browser.
 - [x] 3.2 Teacher account: class, invite code, grades, three exports. Admin account: role assignment. Through the API.
 - [x] 3.3 Deploys stay manual: `vercel git connect` failed (Vercel GitHub app not on the organisation).
-- [ ] 3.4 Old `nurvo-demo-cgust` project removed after 3.1–3.2 pass.
+- [x] 3.4 Old `nurvo-demo-cgust` project removed; its `nurvo-demo.vercel.app` address now points at the new site.
 - [x] 3.5 sysdoc (RUNBOOK section, ARCHITECTURE entry).
