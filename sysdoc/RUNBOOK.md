@@ -213,7 +213,8 @@ backend; port `8000` is for internal upstream only — do not expose it.
 
 ### Vercel acceptance site (not production)
 A second, hosted copy for the customer to check features: Vercel project `nurvo-demo` (free
-plan), https://nurvo-demo-chi.vercel.app, backend and database both in Singapore. `vercel.json` declares two services — `frontend` (Vite build of `nurvofronted/`) and
+plan), https://nurvo-demo.vercel.app (also `nurvo-demo-chi.vercel.app`), backend and database
+both in Singapore. `vercel.json` declares two services — `frontend` (Vite build of `nurvofronted/`) and
 `backend` (`nurvobackend/main.py`, Python 3.12 from `.python-version`) — and routes `/api/*`
 (HTTP and WebSocket) to the backend, everything else to the SPA. Security headers for the SPA
 are repeated there because nginx is not in front; keep them in step with `nginx.conf`.
