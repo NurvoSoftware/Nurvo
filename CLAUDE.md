@@ -163,7 +163,7 @@ generated clinical scenario, then gets an LLM-graded scorecard. MVP stage.
 **Stack & topology** (Docker Compose, `infra/docker-compose.yml`):
 - `nurvofronted/` — Vue 3 + Vite + TS + Pinia + PrimeVue (nginx, `:8080`).
 - `nurvobackend/` — FastAPI (Python 3.11): routers `scenario` / `chat` (WebSocket) / `record` /
-  `score` / `stt`; services call OpenAI (gpt-4o + gpt-4.1-mini), DALL·E 3, ElevenLabs TTS+Scribe.
+  `score` / `stt`; services call OpenAI (gpt-4o + gpt-4.1-mini, gpt-image for the background), ElevenLabs TTS+Scribe.
   The frontend nginx proxies `/api/*` and `/api/chat/` straight to FastAPI (no gateway).
 
 **Conventions:** Vue `<script setup lang="ts">` + Composition API + Pinia; FastAPI async +

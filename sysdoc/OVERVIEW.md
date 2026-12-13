@@ -41,12 +41,12 @@ End-to-end request path:
 1. Browser loads the Vue SPA from nginx (`:8080`).
 2. SPA calls `/api/*` (REST) and `/api/chat/{session_id}` (WebSocket); the frontend nginx
    reverse-proxies both directly to FastAPI (`backend:8000`).
-3. FastAPI calls out to OpenAI, DALL·E 3, and ElevenLabs as needed.
+3. FastAPI calls out to OpenAI (text and image models) and ElevenLabs as needed.
 
 Game lifecycle (the user journey the data follows):
 
 1. **Generate** — `POST /api/scenario/generate {difficulty}` → GPT-4o builds the scenario;
-   DALL·E 3 renders the ward background **asynchronously** (frontend polls
+   an OpenAI image model renders the ward background **asynchronously** (frontend polls
    `GET /api/scenario/{id}/background`). A `GameSession` is created in memory.
 2. **Briefing** — frontend shows patient profile, family cards, communication challenges.
 3. **Chat** — WebSocket at `/api/chat/{session_id}`: client sends `nurse_message{target}`; the
@@ -69,7 +69,7 @@ Game lifecycle (the user journey the data follows):
 |------------|---------|
 | OpenAI GPT-4o | Scenario generation + scoring/evaluation |
 | OpenAI gpt-4.1-mini | NPC conversation + family interjections (default, configurable) |
-| OpenAI DALL·E 3 | Async ward background image generation |
+| OpenAI `gpt-image-2.6-flare` | Async ward background image generation (default, configurable) |
 | ElevenLabs TTS (`eleven_flash_v2_5`) | NPC voices, gender-aware per role |
 | ElevenLabs Scribe | Nurse speech-to-text (Mandarin) |
 | Google OAuth 2.0 | User authentication (authorization code flow) |

@@ -58,11 +58,11 @@ Backend vars live in `nurvobackend/.env` (template: `nurvobackend/.env.example`)
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENAI_API_KEY` | yes | — | OpenAI key (also used by DALL·E 3) |
+| `OPENAI_API_KEY` | yes | — | OpenAI key (also used for the background image). The backend does not start without it |
 | `OPENAI_MODEL` | no | `gpt-4o` | Scenario generation + scoring |
 | `OPENAI_CONVERSATION_MODEL` | no | `gpt-4.1-mini` | NPC chat + interjections |
 | `OPENAI_TIMEOUT` | no | `30` | OpenAI request timeout (s) |
-| `DALLE_MODEL` / `DALLE_SIZE` / `DALLE_QUALITY` / `DALLE_TIMEOUT` | no | `dall-e-3` / `1792x1024` / `standard` / `60` | Background image generation |
+| `IMAGE_MODEL` / `IMAGE_SIZE` / `IMAGE_QUALITY` / `IMAGE_TIMEOUT` | no | `gpt-image-2.6-flare` / `1536x1024` / `medium` / `60` | Background image generation. Sizes: `1024x1024`, `1536x1024`, `1024x1536`; quality: `low` / `medium` / `high`. The old `DALLE_*` names are ignored |
 | `ELEVENLABS_API_KEY` | yes | — | TTS + Scribe STT |
 | `ELEVENLABS_TTS_MODEL` | no | `eleven_flash_v2_5` | TTS model |
 | `ELEVENLABS_PATIENT_*` / `ELEVENLABS_FAMILY_{0,1,2}_*_VOICE_ID` | no | fall back to patient default | Per-role, per-gender voice IDs |
@@ -250,6 +250,8 @@ across restarts; durable live sessions would require backing `session_store` wit
 in-memory). In dev, ensure Vite's `/api` proxy has `ws: true` so the upgrade reaches the backend.
 
 ### Background image never appears
-**Cause:** DALL·E generation is async; the client polls until ready.
-**Fix:** Confirm `GET /api/scenario/{id}/background` returns `ready` with a URL; check
-`OPENAI_API_KEY` quota and `DALLE_TIMEOUT`.
+**Cause:** Image generation is async; the client polls until ready. A failed or timed-out
+request is logged as a warning and the game keeps its built-in background.
+**Fix:** Confirm `GET /api/scenario/{id}/background` returns `ready` with a `data:image/jpeg`
+value; check the backend log for `Image generation failed`, the `OPENAI_API_KEY` quota,
+`IMAGE_MODEL` (OpenAI retires image models — DALL·E 3 stopped on 2026-05-12) and `IMAGE_TIMEOUT`.

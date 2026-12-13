@@ -390,6 +390,10 @@ status flips from `pending` to `ready`.
 - Adds a small polling loop on the client; the image may be briefly absent.
 - Revisit if: more async assets appear (then a generic job/notification channel beats per-asset
   polling).
+- 2026-12-13: DALL·E 3 was retired by OpenAI (2026-05-12); the model is now
+  `gpt-image-2.6-flare`. The flow above is unchanged, but GPT image models return the image
+  itself instead of a hosted URL, so the poll response now carries a compressed-JPEG data URL
+  (the frontend already displayed whatever string it was given).
 
 ## ~2026 — Gender-aware ElevenLabs voice selection with fallback chain
 
