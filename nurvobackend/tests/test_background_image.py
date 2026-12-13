@@ -33,6 +33,51 @@ class ImageSettingsTest(unittest.TestCase):
         for name in ("DALLE_MODEL", "DALLE_SIZE", "DALLE_QUALITY", "DALLE_TIMEOUT"):
             self.assertFalse(hasattr(config, name), name)
 
+    def test_settings_are_values_the_gpt_image_models_accept(self) -> None:
+        self.assertTrue(config.IMAGE_MODEL.startswith("gpt-image"), config.IMAGE_MODEL)
+        self.assertIn(config.IMAGE_SIZE, {"1024x1024", "1536x1024", "1024x1536"})
+        self.assertIn(config.IMAGE_QUALITY, {"low", "medium", "high", "auto"})
+
+
+class BackgroundImageStoreTest(unittest.TestCase):
+    """What the poll endpoint sees, and how many images the process keeps."""
+
+    def setUp(self) -> None:
+        for name, empty in (("_pending", set()), ("_image_results", {})):
+            patcher = patch.object(scenario_generator, name, empty)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _store(self, session_id: str, result: str | None) -> None:
+        scenario_generator._pending.add(session_id)
+        with patch.object(
+            scenario_generator, "_generate_background_image", AsyncMock(return_value=result)
+        ):
+            asyncio.run(scenario_generator._store_background_image(session_id))
+
+    def test_pending_until_stored_then_ready_with_the_image(self) -> None:
+        scenario_generator._pending.add("s1")
+        self.assertEqual(scenario_generator.get_background_image_status("s1"), (True, None))
+        self._store("s1", "data:image/jpeg;base64,QUJD")
+        self.assertEqual(
+            scenario_generator.get_background_image_status("s1"),
+            (False, "data:image/jpeg;base64,QUJD"),
+        )
+
+    def test_failed_generation_is_ready_with_no_image_and_keeps_nothing(self) -> None:
+        self._store("s1", None)
+        self.assertEqual(scenario_generator.get_background_image_status("s1"), (False, None))
+        self.assertEqual(scenario_generator._image_results, {})
+
+    def test_only_the_newest_images_are_kept(self) -> None:
+        # Each image is a few hundred KB; the process must not keep every one forever.
+        with patch.object(scenario_generator, "_MAX_STORED_IMAGES", 2):
+            for session_id in ("s1", "s2", "s3"):
+                self._store(session_id, f"data:{session_id}")
+        self.assertEqual(scenario_generator.get_background_image_status("s1"), (False, None))
+        self.assertEqual(scenario_generator.get_background_image_status("s2"), (False, "data:s2"))
+        self.assertEqual(scenario_generator.get_background_image_status("s3"), (False, "data:s3"))
+
 
 class BackgroundImageRequestTest(unittest.TestCase):
     def test_request_uses_image_settings_and_asks_for_compressed_jpeg(self) -> None:
@@ -52,7 +97,7 @@ class BackgroundImageRequestTest(unittest.TestCase):
         self.assertEqual(kwargs["timeout"], 45)
         self.assertEqual(kwargs["n"], 1)
         self.assertEqual(kwargs["output_format"], "jpeg")
-        self.assertLess(kwargs["output_compression"], 100)
+        self.assertTrue(50 <= kwargs["output_compression"] < 100, kwargs["output_compression"])
         self.assertEqual(kwargs["prompt"], scenario_generator._BACKGROUND_PROMPT)
         # Retired with the DALL·E models; the current ones reject it.
         self.assertNotIn("response_format", kwargs)

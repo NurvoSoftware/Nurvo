@@ -1,5 +1,5 @@
 # Upload only what the two services need. When this file exists the Vercel CLI no
-# longer reads .gitignore, so secrets and local-only files are excluded here again.
+# longer reads .gitignore, so secrets, data dumps and build output are excluded here again.
 /*
 !/vercel.json
 !/nurvofronted

@@ -34,9 +34,11 @@ _IMAGE_OUTPUT_FORMAT = "jpeg"
 _IMAGE_OUTPUT_COMPRESSION = 80
 
 # Tracks in-flight image tasks and their resolved data URLs, keyed by session_id.
-# Entries are never evicted (MVP memory is negligible: ~100 bytes per session).
+# A data URL is a few hundred KB, so only the newest results are kept: the client
+# fetches its image once, during the briefing, right after it is generated.
+_MAX_STORED_IMAGES = 50
 _pending: set[str] = set()
-_image_results: dict[str, str | None] = {}
+_image_results: dict[str, str] = {}
 
 _BACKGROUND_PROMPT = (
     "A realistic, warm hospital ward interior scene. "
@@ -147,7 +149,10 @@ async def _generate_background_image() -> str | None:
 async def _store_background_image(session_id: str) -> None:
     """Background task: generate image and store result in _image_results."""
     url = await _generate_background_image()
-    _image_results[session_id] = url
+    if url is not None:
+        _image_results[session_id] = url
+        while len(_image_results) > _MAX_STORED_IMAGES:
+            del _image_results[next(iter(_image_results))]  # dicts keep insertion order
     _pending.discard(session_id)
 
 
