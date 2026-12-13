@@ -13,5 +13,5 @@
 
 ## 4. Verify
 - [x] 4.1 Reading checked on example sentences against the real model.
-- [ ] 4.2 One real hard-difficulty game; trace handed to the user.
+- [x] 4.2 One real hard-difficulty game (2026-12-13, acceptance site, five nurse lines); trace handed to the user.
 - [x] 4.3 sysdoc (OVERVIEW, ARCHITECTURE, RUNBOOK).

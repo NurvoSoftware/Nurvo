@@ -211,6 +211,55 @@ docker compose -f infra/docker-compose.yml build --no-cache && \
 Production nginx routes `/api/` (REST) and `/api/chat/` (WebSocket) directly to the FastAPI
 backend; port `8000` is for internal upstream only — do not expose it.
 
+### Vercel acceptance site (not production)
+A second, hosted copy for the customer to check features: Vercel project `nurvo-demo` (free
+plan), https://nurvo-demo-chi.vercel.app, backend and database both in Singapore. `vercel.json` declares two services — `frontend` (Vite build of `nurvofronted/`) and
+`backend` (`nurvobackend/main.py`, Python 3.12 from `.python-version`) — and routes `/api/*`
+(HTTP and WebSocket) to the backend, everything else to the SPA. Security headers for the SPA
+are repeated there because nginx is not in front; keep them in step with `nginx.conf`.
+
+```bash
+# Deploy from a clean export of the tracked files, never from the working tree
+# (it holds untracked private folders; .vercelignore is the second guard).
+git archive HEAD vercel.json .vercelignore nurvofronted nurvobackend | tar -x -C <empty dir>
+cd <empty dir> && vercel link --yes --project nurvo-demo
+vercel deploy            # preview (login-protected); check with `vercel curl /api/health`
+vercel deploy --prod     # public address
+```
+In Git Bash set `MSYS_NO_PATHCONV=1` before `vercel curl /path`, or the path is rewritten.
+Deploys are manual: `vercel git connect` to this repository failed on 2026-12-13 (the Vercel
+GitHub app is not installed on the `NurvoSoftware` organisation), so a push does not deploy.
+
+Settings on the Vercel project (Production + Preview):
+
+| Name | Value |
+|------|-------|
+| `OPENAI_API_KEY` | pasted by the account owner. Without it every `/api` request is a 500 (the backend fails at import) |
+| `JWT_SECRET_KEY` | random, generated for this site |
+| `DATABASE_URL` | the database's **unpooled** URL (`NEON_DATABASE_URL_UNPOOLED`) reduced to `?sslmode=require`. The provider's URL carries extra query parameters (e.g. `channel_binding`); asyncpg treats unknown ones as server settings, so they were dropped rather than tried |
+
+Not set on purpose: ElevenLabs keys (voice is skipped; play by typing) and the Google OAuth
+client (the Google button does not work there; log in with the test accounts).
+
+Database: Neon Postgres from the Vercel Marketplace (resource `nurvo-demo-db`, its own
+settings are prefixed `NEON_`). Apply `infra/db-init/01-schema.sql`, `02-password-hash.sql`,
+`04-sbar-analysis.sql`, then `nurvobackend/migrations/001`–`005` in order (not `03` — that is
+the public dev account). Test accounts are rows in `users` with a bcrypt `password_hash` and a
+`role`; use random passwords, never the dev password from this repository.
+
+Measured on 2026-12-13 with one player: scenario 5–6 s, background image ready in 7–10 s
+(a 260–270 KB JPEG data URL), scoring 5–6 s; chat, record, scoring, history, class grades and
+the three exports all worked, and `nurvo.family_emotion` lines appear in `vercel logs --expand`.
+
+Known limits — the reason this is not a production target:
+- In-progress games are in process memory (`session_store.py`). Vercel can start a second
+  instance or recycle one; then the game is gone or the background image never turns `ready`.
+- A WebSocket is closed when the function reaches its time limit (300 s on the free plan); the
+  client reconnects, but only finds its game if it lands on the same instance.
+- The free plan is for non-commercial use.
+- Not tried: several players at once, a game past the 300 s mark, voice, Google login.
+- Any logged-in account can start unlimited games; keep a spending limit on the OpenAI account.
+
 ## Security headers & AppScan remediation
 
 The app sets a baseline of HTTP security headers in two layers (see ARCHITECTURE ADR 2026-06-20):
