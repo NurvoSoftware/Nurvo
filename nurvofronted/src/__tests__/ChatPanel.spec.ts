@@ -115,7 +115,7 @@ describe('ChatPanel', () => {
     await wrapper.find('textarea').setValue('請問現在可以說明一下嗎？')
     await wrapper.find('button.input-btn--send').trigger('click')
 
-    expect(sendMessage).toHaveBeenCalledWith('family_1', '請問現在可以說明一下嗎？')
+    expect(sendMessage).toHaveBeenCalledWith(['family_1'], '請問現在可以說明一下嗎？')
     const lastMessage = chatStore.messages[chatStore.messages.length - 1]
     expect(lastMessage).toMatchObject({
       sender: 'nurse',
@@ -164,19 +164,42 @@ describe('ChatPanel', () => {
     expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('一些文字')
   })
 
-  it('sends clean content (no @ token) once per selected target', async () => {
+  it('sends one sentence to several targets once, like a group chat', async () => {
     const wrapper = mount(ChatPanel)
+    const chatStore = useChatStore()
 
     await wrapper.findAll('button.tab-btn')[0]!.trigger('click') // patient
     await wrapper.findAll('button.tab-btn')[2]!.trigger('click') // family_1
     await wrapper.find('textarea').setValue('請問哪裡痛？')
     await wrapper.find('button.input-btn--send').trigger('click')
 
-    expect(sendMessage).toHaveBeenCalledTimes(2)
-    expect(sendMessage).toHaveBeenCalledWith('patient', '請問哪裡痛？')
-    expect(sendMessage).toHaveBeenCalledWith('family_1', '請問哪裡痛？')
-    for (const call of (sendMessage as ReturnType<typeof vi.fn>).mock.calls) {
-      expect(call[1]).not.toContain('@')
+    // One send carrying both targets: the server records the sentence once.
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledWith(['patient', 'family_1'], '請問哪裡痛？')
+    expect(chatStore.messages.filter((m) => m.sender === 'nurse')).toHaveLength(1)
+  })
+
+  it('tells the nurse the target buttons can be combined', () => {
+    const wrapper = mount(ChatPanel)
+
+    expect(wrapper.find('.tab-hint').text()).toContain('可複選')
+  })
+
+  it('stamps the nurse message with the seconds since the scene started', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'))
+      const chatStore = useChatStore()
+      chatStore.clearMessages() // the scene does this when it opens
+      const wrapper = mount(ChatPanel)
+
+      vi.setSystemTime(new Date('2026-12-14T10:01:15.400Z'))
+      await wrapper.find('textarea').setValue('您好')
+      await wrapper.find('button.input-btn--send').trigger('click')
+
+      expect(chatStore.messages[0]!.elapsed_seconds).toBeCloseTo(75.4)
+    } finally {
+      vi.useRealTimers()
     }
   })
 
@@ -194,11 +217,8 @@ describe('ChatPanel', () => {
     await textarea.setValue('大家好')
     await wrapper.find('button.input-btn--send').trigger('click')
 
-    expect(sendMessage).toHaveBeenCalledTimes(4)
-    expect(sendMessage).toHaveBeenCalledWith('patient', '大家好')
-    expect(sendMessage).toHaveBeenCalledWith('family_0', '大家好')
-    expect(sendMessage).toHaveBeenCalledWith('family_1', '大家好')
-    expect(sendMessage).toHaveBeenCalledWith('family_2', '大家好')
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledWith(['patient', 'family_0', 'family_1', 'family_2'], '大家好')
   })
 
   it('defaults to the patient when no chip is selected', async () => {
@@ -208,7 +228,7 @@ describe('ChatPanel', () => {
     await wrapper.find('button.input-btn--send').trigger('click')
 
     expect(sendMessage).toHaveBeenCalledTimes(1)
-    expect(sendMessage).toHaveBeenCalledWith('patient', '您好')
+    expect(sendMessage).toHaveBeenCalledWith(['patient'], '您好')
   })
 
   it('auto-plays audio when TTS arrives after the NPC text', async () => {

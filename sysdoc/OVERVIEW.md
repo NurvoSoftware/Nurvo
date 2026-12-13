@@ -46,10 +46,12 @@ End-to-end request path:
 Game lifecycle (the user journey the data follows):
 
 1. **Generate** — `POST /api/scenario/generate {difficulty}` → GPT-4o builds the scenario;
-   an OpenAI image model renders the ward background **asynchronously** (frontend polls
+   an OpenAI image model renders the ward background **asynchronously**, from a description
+   built out of this scenario (patient age/gender/condition, the relatives and their mood; no names) (frontend polls
    `GET /api/scenario/{id}/background`). A `GameSession` is created in memory.
 2. **Briefing** — frontend shows patient profile, family cards, communication challenges.
-3. **Chat** — WebSocket at `/api/chat/{session_id}`: client sends `nurse_message{target}`; the
+3. **Chat** — WebSocket at `/api/chat/{session_id}`: client sends `nurse_message{targets}` (one sentence may
+   go to several people, recorded once; each target is read for family emotion and replies in turn); the
    conversation engine returns `npc_message` (+ `npc_audio` TTS), plus probabilistic family
    interjections and idle-triggered proactive speech, under a per-difficulty countdown.
 4. **Record** — `POST /api/record/submit` stores the nurse's clinical note; status → SCORING.

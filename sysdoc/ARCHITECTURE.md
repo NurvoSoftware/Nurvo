@@ -8,6 +8,29 @@
 > initial system record, not authored at decision time — dates are approximate to the commits
 > that introduced each choice. Refine when the original authors confirm details.
 
+## 2026-12-14 — A sentence to several people is one message: recorded once, read per person
+
+**Context:** The nurse can address the patient and relatives together (tab buttons combine,
+`@全部`). The client sent the sentence once per target, so the server stored it N times: the
+transcript, the class exports and the grader all saw it repeated.
+
+**Decision:** The client sends one `nurse_message` with a `targets` list. The server stores the
+sentence once, then, in a fixed order (patient, relative 1–3), runs the existing single-target
+step for each: read the sentence for that person's family-emotion effect, then reply. Every
+reading uses the conversation before the sentence; every reply sees the replies before it. A
+failed reply is reported for that person only and its reading does not count. The family
+interjection check runs only for a sentence to the patient alone.
+
+**Alternatives considered:**
+- One reading for the whole sentence — cheaper, but the owner wants each addressed person to
+  react on their own (2026-12-14).
+- Replies in parallel — faster, but relatives could not respond to each other.
+
+**Consequences:**
+- A group sentence still costs one reading and one reply per person, as before.
+- Sessions recorded before this change keep their repeated lines.
+- The single `target` field is still accepted, so older clients and scripts keep working.
+
 ## 2026-12-13 — Acceptance site on Vercel: both halves in one project, state still in memory
 
 **Context:** The customer needed a public address to check the real product (AI replies,

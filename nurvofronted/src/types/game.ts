@@ -453,6 +453,8 @@ export type WsServerMessage =
 
 export interface WsNurseMessage {
   type: 'nurse_message'
-  target: 'patient' | FamilySender
+  // Everyone the sentence is said to. Sent once, so it is recorded once; the server
+  // has each target reply in turn.
+  targets: ('patient' | FamilySender)[]
   content: string
 }
