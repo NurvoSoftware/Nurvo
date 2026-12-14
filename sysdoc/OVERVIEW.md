@@ -65,6 +65,10 @@ Game lifecycle (the user journey the data follows):
 7. **History** — once persisted, the session is listed under the NavBar user menu →
    歷史遊玩報告 (`/history`, `/history/:sessionId`), read back from Postgres.
 
+A drawn version of the game flow, with every tunable parameter named and explained, is in
+`sysdoc/flowchart/` (`完整遊戲流程圖` = the flow, `遊戲流程圖參數說明` = the parameter guide;
+PNG and SVG). It was drawn from the code as of 2026-12-14 and is not updated automatically.
+
 ## Key external dependencies
 
 | Dependency | Purpose |
