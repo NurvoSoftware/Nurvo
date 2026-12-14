@@ -14,10 +14,10 @@
 ## 3. Scenario background
 
 - [x] 3.1 Description built from the scenario, without names.
-- [ ] 3.2 Two or three real images from the acceptance site compared with their scenarios.
+- [x] 3.2 Two or three real images from the acceptance site compared with their scenarios.
 
 ## 4. Release
 
-- [ ] 4.1 Review, CI, merge.
-- [ ] 4.2 Acceptance site redeployed; one group sentence checked in the stored transcript.
+- [x] 4.1 Review, CI, merge.
+- [x] 4.2 Acceptance site redeployed; one group sentence checked in the stored transcript.
 - [ ] 4.3 Browser check by the owner (needs a login).
